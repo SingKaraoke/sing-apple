@@ -95,7 +95,10 @@ public final class CrepeExtractor: @unchecked Sendable {
     /// Voicing decision, lyric gating, smoothing, then a Ramer–Douglas–Peucker contour.
     public static func build(_ frames: [Frame], lyrics: Lyrics?, epsilon: Float = 0.6) -> PitchTrack {
         let dt = Double(hop) / rate
-        let peak = frames.map(\.rms).max() ?? 1
+        // Loudness reference: near the top of the song's level, not its single loudest instant,
+        // so softer verses are not dropped as silence.
+        let levels = frames.map(\.rms).sorted()
+        let loud = levels.isEmpty ? 1 : levels[min(levels.count - 1, Int(Double(levels.count) * 0.99))]
         let words: [(Double, Double)] = lyrics.map { l in
             guard l.kind >= .word else { return [] }
             return l.lines.flatMap { $0.segments.map { ($0.start - 0.15, $0.end + 0.25) } }
@@ -109,7 +112,7 @@ public final class CrepeExtractor: @unchecked Sendable {
                 while wi < words.count, words[wi].1 < t { wi += 1 }
                 inLyrics = wi < words.count && words[wi].0 <= t
             }
-            guard inLyrics, f.rms > peak * 0.03, f.midi > 33, f.midi < 90 else { continue }
+            guard inLyrics, f.rms > loud * 0.02, f.midi > 33, f.midi < 90 else { continue }
             if f.confidence >= (words.isEmpty ? 0.6 : 0.42) { voiced[i] = f.midi }
         }
         // Octave jumps for a single frame are tracker errors: fold them back onto their neighbours.
@@ -125,9 +128,11 @@ public final class CrepeExtractor: @unchecked Sendable {
         var notes: [PitchNote] = []
         var run: [(Double, Float)] = []
         var gapFrames = 0
+        // Inside timed words even a short syllable (60 ms) is a note; without lyrics, demand more.
+        let minRun = words.isEmpty ? 15 : 6
         func flush() {
             defer { run = [] }
-            guard run.count >= 15 else { return }
+            guard run.count >= minRun else { return }
             let pts = rdp(run, epsilon: epsilon)
             for k in 0..<(pts.count - 1) {
                 let a = pts[k], b = pts[k + 1]
@@ -152,6 +157,7 @@ public final class CrepeExtractor: @unchecked Sendable {
         }
         flush()
         var track = PitchTrack(version: PitchTrack.currentVersion, notes: notes)
+        track.lyricsKey = PitchTrack.lyricsKey(lyrics)
         if track.high - track.low < 10 {
             let mid = (track.high + track.low) / 2
             track.low = mid - 5

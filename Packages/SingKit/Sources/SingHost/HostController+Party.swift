@@ -160,7 +160,8 @@ extension HostController {
         if nowPlaying.entry?.song.id == songID, let d = displayPitch { return d }
         guard let r = try? await library.song(songID), let d = try? Data(contentsOf: paths.pitch(r.audioHash)),
               let t = try? JSONDecoder().decode(PitchTrack.self, from: d) else { return nil }
-        return t.version >= PitchTrack.currentVersion ? t.coarse() : t.simplified()
+        let lyrics = lyricsService.cached(r).map { $0.shifted(by: Double(r.lyricOffsetMs) / 1000) }
+        return Self.display(t, lyrics: lyrics)
     }
 
     /// Matches a hummed recording against every song whose melody has been analysed.

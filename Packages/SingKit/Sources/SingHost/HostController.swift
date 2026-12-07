@@ -34,9 +34,11 @@ public final class HostController: HostAPI {
     public internal(set) var nowPlaying = NowPlaying() {
         didSet { if nowPlaying.state != oldValue.state { updateCue(from: oldValue.state) } }
     }
-    public internal(set) var lyrics: Lyrics?
+    public internal(set) var lyrics: Lyrics? {
+        didSet { if lyrics != oldValue { refreshDisplayPitch() } }
+    }
     public private(set) var pitchTrack: PitchTrack? {
-        didSet { displayPitch = pitchTrack.map { $0.version >= PitchTrack.currentVersion ? $0.coarse() : $0.simplified() } }
+        didSet { refreshDisplayPitch() }
     }
     /// The trend shown on the TV; scoring keeps the detailed melody.
     public private(set) var displayPitch: PitchTrack?
@@ -397,24 +399,59 @@ public final class HostController: HostAPI {
         scheduleBroadcast()
     }
 
-    /// Reference melody from the cache, or extracted now from the vocal stem.
-    func loadPitch(_ record: SongRecord) async -> PitchTrack? {
+    /// What the TV draws: one bar per syllable when the words are timed, the melody's trend otherwise.
+    func refreshDisplayPitch() {
+        displayPitch = pitchTrack.map { Self.display($0, lyrics: lyrics) }
+    }
+
+    nonisolated static func display(_ t: PitchTrack, lyrics: Lyrics?) -> PitchTrack {
+        if let lyrics, lyrics.kind >= .word { return t.aligned(to: lyrics) }
+        return t.version >= 2 ? t.coarse(minPhrase: 0.12) : t.simplified()
+    }
+
+    @ObservationIgnored var pitchRefreshing: Set<String> = []
+    @ObservationIgnored var pitchRefreshChain: Task<Void, Never>?
+
+    /// Reference melody from the cache, or extracted now from the vocal stem. A melody made with an
+    /// older method or other lyric timing is used as is and redone quietly in the background.
+    func loadPitch(_ record: SongRecord, lyrics given: Lyrics? = nil) async -> PitchTrack? {
         let url = paths.pitch(record.audioHash)
         let crepe = paths.models.appendingPathComponent("crepe_full.mlmodelc")
         let hasCrepe = FileManager.default.fileExists(atPath: crepe.path)
-        if let d = try? Data(contentsOf: url), let t = try? JSONDecoder().decode(PitchTrack.self, from: d),
-           t.version >= PitchTrack.currentVersion || !hasCrepe {
+        // The melody is cleaned with the words' timing as heard, so the song's lyric offset applies.
+        let lyrics = given ?? lyricsService.cached(record).map { $0.shifted(by: Double(record.lyricOffsetMs) / 1000) }
+        let cached = (try? Data(contentsOf: url)).flatMap { try? JSONDecoder().decode(PitchTrack.self, from: $0) }
+        if let t = cached, !hasCrepe || (t.version >= PitchTrack.currentVersion && t.lyricsKey == PitchTrack.lyricsKey(lyrics)) {
             return t
         }
         let vocals = paths.vocals(record.audioHash)
-        guard FileManager.default.fileExists(atPath: vocals.path) else { return nil }
-        let lyrics = lyricsService.cached(record)
-        let track = await Task.detached(priority: .utility) { () -> PitchTrack? in
-            if hasCrepe, let ex = try? CrepeExtractor(modelURL: crepe), let t = try? ex.extract(vocals: vocals, lyrics: lyrics) { return t }
-            return try? MelodyExtractor.extract(vocals: vocals)
-        }.value
-        if let track, let d = try? JSONEncoder().encode(track) { try? d.write(to: url) }
-        return track
+        guard FileManager.default.fileExists(atPath: vocals.path) else { return cached }
+        let gate = separation.gate
+        let extract: @Sendable (TaskPriority) async -> PitchTrack? = { priority in
+            let track = await Task.detached(priority: priority) { () -> PitchTrack? in
+                // Redoing an old melody waits like other background work while someone sings.
+                if priority == .background { gate.waitIfNeeded(urgent: false) }
+                if hasCrepe, let ex = try? CrepeExtractor(modelURL: crepe), let t = try? ex.extract(vocals: vocals, lyrics: lyrics) { return t }
+                return try? MelodyExtractor.extract(vocals: vocals)
+            }.value
+            if let track, let d = try? JSONEncoder().encode(track) { try? d.write(to: url) }
+            return track
+        }
+        guard let cached else { return await extract(.utility) }
+        let hash = record.audioHash, id = record.id
+        if !pitchRefreshing.contains(hash) {
+            pitchRefreshing.insert(hash)
+            // One at a time, after any earlier ones, so a library-wide upgrade never piles up.
+            let previous = pitchRefreshChain
+            pitchRefreshChain = Task { [weak self] in
+                await previous?.value
+                let fresh = await extract(.background)
+                guard let self else { return }
+                self.pitchRefreshing.remove(hash)
+                if let fresh, self.nowPlaying.entry?.song.id == id { self.pitchTrack = fresh }
+            }
+        }
+        return cached
     }
 
     func resetLiveScore() {
@@ -451,11 +488,14 @@ public final class HostController: HostAPI {
         }
         correctPitch(target: pitchTrack?.target(at: t).map { $0 + shift })
         guard let sung = sungNow.map({ $0 - shift }) else { return }
-        let target = pitchTrack?.target(at: t)
+        // The live line is judged against the bars on screen, so "on target" means on the bar you see.
+        let shown = displayPitch?.note(at: t)
+        let target = shown.map { $0.midi(at: t) } ?? pitchTrack?.target(at: t)
         let folded = target.map { PitchTrack.foldOctave(sung, toward: $0) } ?? sung
-        let hit = target.map { abs(folded - $0) < scoreTolerance } ?? false
+        let counts = target != nil && shown?.guess != true
+        let hit = counts && abs(folded - target!) < scoreTolerance
         livePoints.append(LivePitchPoint(time: t, midi: folded, onTarget: hit))
-        if target != nil {
+        if counts {
             scoreFrames += 1
             if hit { scoreHits += 1 }
             liveScore = Int((Double(scoreHits) / Double(max(scoreFrames, 1)) * 100).rounded())
@@ -655,7 +695,7 @@ public final class HostController: HostAPI {
             return
         }
         if lyrics == nil { lyrics = await lyricsService.resolve(record)?.romanized() }
-        pitchTrack = await loadPitch(record)
+        pitchTrack = await loadPitch(record, lyrics: lyrics)
         resetLiveScore()
         tvTranslation = nil
         Task { await refreshTVTranslation() }

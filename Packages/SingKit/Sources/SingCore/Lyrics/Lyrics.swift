@@ -202,12 +202,22 @@ extension Lyrics {
 extension Lyrics {
     /// During a pause of several seconds (intro, instrumental), how far through it we are, from 0 to 1; nil while singing
     /// or within 1.4 s of the next line, when that line should be on screen to read ahead.
+    /// Silences at least this long between two lines show the three dots instead of lyrics.
+    public static let breakGap: TimeInterval = 4.5
+
+    /// True when the dots are shown between line `i - 1` and line `i` (or before the first line).
+    public func hasBreak(before i: Int) -> Bool {
+        guard lines.indices.contains(i) else { return false }
+        let prevEnd = i > 0 ? lines[i - 1].end : 0
+        return lines[i].start - prevEnd >= Self.breakGap
+    }
+
+    /// Where the dots run during a long silence: 0 when they appear, 1 when they leave for the next line.
+    /// They take the place of a line: they start when the last line is done and end a moment before the next one.
     public func breakProgress(at t: TimeInterval) -> Double? {
-        guard let next = lines.firstIndex(where: { $0.start > t }) else { return nil }
-        let prevEnd = next > 0 ? lines[next - 1].end : 0
-        guard lines[next].start - prevEnd >= 4.5 else { return nil }
-        let start = next > 0 ? prevEnd + 0.6 : 0
-        let resume = lines[next].start - 1.4
+        guard let next = lines.firstIndex(where: { $0.start > t }), hasBreak(before: next) else { return nil }
+        let start = next > 0 ? lines[next - 1].end + 0.4 : 0
+        let resume = lines[next].start - 1.0
         guard t >= start, t < resume else { return nil }
         return (t - start) / max(0.5, resume - start)
     }

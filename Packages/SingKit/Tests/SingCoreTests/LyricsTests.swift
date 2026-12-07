@@ -248,3 +248,29 @@ struct SplitTests {
         #expect(s.lines.last?.text == "short line")
     }
 }
+
+@Suite struct PitchDisplayTests {
+    /// Every sung syllable gets a bar; one with no melody heard borrows its neighbour's note as a hint.
+    @Test func everySyllableHasABar() {
+        let segs = [LyricSegment(text: "Hel", start: 1, end: 1.3, endsWord: false), LyricSegment(text: "lo", start: 1.3, end: 1.8),
+                    LyricSegment(text: "you", start: 2, end: 2.4), LyricSegment(text: ",", start: 2.4, end: 2.5)]
+        let lyrics = Lyrics(kind: .syllable, source: .lrclib, lines: [LyricLine(id: 0, start: 1, end: 2.5, segments: segs)])
+        let track = PitchTrack(version: 3, notes: [PitchNote(start: 1.02, end: 1.28, midi: 60.2), PitchNote(start: 1.32, end: 1.75, midi: 62.9)])
+        let shown = track.aligned(to: lyrics)
+        #expect(shown.notes.count == 3)
+        #expect(shown.notes[0].start == 1 && shown.notes[0].midi == 60)
+        #expect(shown.notes[1].midi == 63)
+        #expect(shown.notes[2].guess == true && shown.notes[2].midi == 63)
+    }
+
+    /// The dots run between the end of one line and a moment before the next, and the lines next to them stay hidden.
+    @Test func breakSpansTheSilence() {
+        let a = LyricLine(id: 0, start: 1, end: 3, segments: [LyricSegment(text: "a", start: 1, end: 3)])
+        let b = LyricLine(id: 1, start: 10, end: 12, segments: [LyricSegment(text: "b", start: 10, end: 12)])
+        let l = Lyrics(kind: .line, source: .lrclib, lines: [a, b])
+        #expect(l.hasBreak(before: 1))
+        #expect(l.breakProgress(at: 3.2) == nil)
+        #expect(l.breakProgress(at: 3.4) == 0)
+        #expect(l.breakProgress(at: 9.1) == nil)
+    }
+}

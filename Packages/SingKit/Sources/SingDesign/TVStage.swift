@@ -267,8 +267,9 @@ struct LyricsColumn: View {
     }
 
     /// The line to show: the one being sung, or the next one during a short break.
-    private func focusIndex(_ lines: [LyricLine]) -> Int {
-        guard let i = Lyrics(kind: lyrics.kind, source: lyrics.source, lines: lines).lineIndex(at: time + 0.25) else { return 0 }
+    private func focusIndex(_ l: Lyrics) -> Int {
+        let lines = l.lines
+        guard let i = l.lineIndex(at: time + 0.25) else { return 0 }
         if time > lines[i].end + 0.4, i + 1 < lines.count { return i + 1 }
         return i
     }
@@ -280,56 +281,55 @@ struct LyricsColumn: View {
             let maxChars = max(14, Int(geo.size.width / (size * 0.5)))
             let l = lyrics.splitForDisplay(maxChars: maxChars)
             let lines = l.lines
-            let focus = focusIndex(lines)
+            let focus = focusIndex(l)
             let focusLine = lines[focus]
             let waiting = time < focusLine.start - 0.2
-            let pause = l.breakProgress(at: time)
-            let showPrev = settings.showPreviousLine && focus > 0 && pause == nil
-            let showNext = settings.showNextLine && focus + 1 < lines.count && pause == nil
+            // A long silence is a step of its own, like a line: the dots alone, nothing above or below.
+            let pause = settings.showCountdown ? l.breakProgress(at: time) : nil
+            let slot = pause == nil ? focus : -1 - focus
+            let showPrev = settings.showPreviousLine && focus > 0 && pause == nil && !(settings.showCountdown && l.hasBreak(before: focus))
+            let showNext = settings.showNextLine && focus + 1 < lines.count && pause == nil && !(settings.showCountdown && l.hasBreak(before: focus + 1))
             let small = size * 0.56
+            let step = AnyTransition.asymmetric(insertion: .opacity.combined(with: .scale(scale: 0.96)), removal: .opacity)
 
             VStack(spacing: size * 0.38) {
-                Group {
+                ZStack {
                     if showPrev {
                         lineView(lines[focus - 1], in: l, state: .past, size: small)
                             .frame(maxWidth: .infinity, alignment: Alignment(horizontal: alignment(lines[focus - 1], in: l), vertical: .center))
                             .id("p\(focus - 1)")
-                    } else {
-                        Color.clear.frame(height: small * 1.2)
+                            .transition(.opacity)
                     }
                 }
-                .transition(.opacity)
+                .frame(minHeight: small * 1.2)
 
                 ZStack {
                     if let p = pause {
-                        if settings.showCountdown {
-                            CountdownDots(progress: p, scale: scale)
-                                .frame(maxWidth: .infinity, alignment: Alignment(horizontal: alignment(focusLine, in: l), vertical: .center))
-                                .transition(.opacity.combined(with: .scale(scale: 0.85)))
-                        }
+                        CountdownDots(progress: p, scale: scale)
+                            .frame(maxWidth: .infinity, alignment: Alignment(horizontal: alignment(focusLine, in: l), vertical: .center))
+                            .id("dots\(focus)")
+                            .transition(.identity)
                     } else {
                         lineView(focusLine, in: l, state: waiting ? .upcoming : .current, size: size)
                             .frame(maxWidth: .infinity, alignment: Alignment(horizontal: alignment(focusLine, in: l), vertical: .center))
                             .id("c\(focus)")
-                            .transition(.asymmetric(insertion: .opacity.combined(with: .scale(scale: 0.96)), removal: .opacity))
+                            .transition(step)
                     }
                 }
                 .frame(minHeight: size * 1.3)
 
-                Group {
+                ZStack {
                     if showNext {
                         lineView(lines[focus + 1], in: l, state: .upcoming, size: small)
                             .frame(maxWidth: .infinity, alignment: Alignment(horizontal: alignment(lines[focus + 1], in: l), vertical: .center))
                             .id("n\(focus + 1)")
-                    } else {
-                        Color.clear.frame(height: small * 1.2)
+                            .transition(.opacity)
                     }
                 }
-                .transition(.opacity)
+                .frame(minHeight: small * 1.2)
             }
             .frame(width: geo.size.width, height: geo.size.height, alignment: .center)
-            .animation(.easeInOut(duration: 0.28), value: focus)
-            .animation(.easeInOut(duration: 0.45), value: pause == nil)
+            .animation(.easeInOut(duration: 0.3), value: slot)
             .animation(.easeInOut(duration: 0.35), value: waiting)
         }
     }
@@ -364,19 +364,31 @@ struct LyricsColumn: View {
     }
 }
 
-/// Three dots that breathe and fill one after another across a pause, like Apple Music.
-struct CountdownDots: View {
-    /// 0 at the start of the pause, 1 when singing resumes.
+/// Three dots that stand in for a line during a long silence, like Apple Music: they grow in,
+/// fill one after another while breathing, swell a little, then shrink away just before the next line.
+/// Everything follows `progress`, so they move with the song and never jump.
+public struct CountdownDots: View {
+    /// 0 when the dots appear, 1 when the next line takes their place.
     var progress: Double
     var scale: CGFloat
 
-    var body: some View {
+    public init(progress: Double, scale: CGFloat) {
+        self.progress = progress
+        self.scale = scale
+    }
+
+    public var body: some View {
         TimelineView(.animation) { ctx in
             let t = ctx.date.timeIntervalSinceReferenceDate
-            let breathe = 1 + 0.08 * sin(t * 2 * .pi / 2.4)
+            let breathe = 1 + 0.07 * sin(t * 2 * .pi / 2.4)
+            let fillPart = min(1, progress / 0.9)
+            let enter = min(1, progress / 0.06)
+            let swell = progress > 0.88 ? min(1, (progress - 0.88) / 0.06) : 0
+            let leave = progress > 0.94 ? min(1, (progress - 0.94) / 0.06) : 0
+            let group = (0.6 + 0.4 * ease(enter)) * (1 + 0.14 * ease(swell)) * (1 - 0.85 * ease(leave))
             HStack(spacing: 26 * scale) {
                 ForEach(0..<3) { i in
-                    let fill = max(0, min(1, progress * 3 - Double(i)))
+                    let fill = max(0, min(1, fillPart * 3 - Double(i)))
                     Circle()
                         .fill(.white.opacity(0.22 + 0.73 * fill))
                         .frame(width: 30 * scale, height: 30 * scale)
@@ -384,9 +396,12 @@ struct CountdownDots: View {
                         .shadow(color: .white.opacity(0.5 * fill), radius: 12 * scale * fill)
                 }
             }
-            .scaleEffect(progress > 0.97 ? 1 + (progress - 0.97) * 4 : 1)
+            .scaleEffect(group)
+            .opacity(ease(enter) * (1 - ease(leave)))
         }
     }
+
+    private func ease(_ x: Double) -> Double { x * x * (3 - 2 * x) }
 }
 
 struct PlainLyrics: View {

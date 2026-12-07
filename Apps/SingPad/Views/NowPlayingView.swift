@@ -80,8 +80,9 @@ struct LyricsCard: View {
             let t = model.position
             VStack(alignment: .leading, spacing: 10) {
                 if let lyrics = model.lyrics, lyrics.kind != .plain, let p = lyrics.breakProgress(at: t) {
-                    PauseDots(progress: p)
+                    CountdownDots(progress: p, scale: 0.46)
                         .frame(minHeight: 60)
+                        .accessibilityLabel("Instrumental")
                 } else if let lyrics = model.lyrics, lyrics.kind != .plain {
                     let i = lyrics.lineIndex(at: t + 0.15) ?? -1
                     if i >= 0 {
@@ -97,7 +98,7 @@ struct LyricsCard: View {
                     if i >= 0, let tr = lyrics.lines[i].translation {
                         Text(tr).font(.system(size: 18, weight: .semibold)).italic().opacity(0.75)
                     }
-                    if lyrics.lines.indices.contains(i + 1) {
+                    if lyrics.lines.indices.contains(i + 1), !lyrics.hasBreak(before: i + 1) {
                         Text(lyrics.lines[i + 1].text).font(theme.lyricFont(size: 18)).opacity(0.5)
                     }
                 } else {
@@ -216,19 +217,3 @@ struct UpNextCard: View {
 }
 
 /// Three dots that breathe and fill across a pause in the singing.
-struct PauseDots: View {
-    var progress: Double
-
-    var body: some View {
-        TimelineView(.animation) { ctx in
-            let breathe = 1 + 0.08 * sin(ctx.date.timeIntervalSinceReferenceDate * 2 * .pi / 2.4)
-            HStack(spacing: 12) {
-                ForEach(0..<3) { i in
-                    let fill = max(0, min(1, progress * 3 - Double(i)))
-                    Circle().fill(.white.opacity(0.22 + 0.73 * fill)).frame(width: 14, height: 14).scaleEffect((0.82 + 0.18 * fill) * breathe)
-                }
-            }
-        }
-        .accessibilityLabel("Instrumental")
-    }
-}

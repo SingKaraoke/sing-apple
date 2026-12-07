@@ -59,7 +59,11 @@ public struct PitchGuideView: View {
             let visible = Array(track.notes(in: (time - Self.past)...(time + Self.future)))
             var phrases: [[PitchNote]] = []
             for n in visible {
-                if let last = phrases.last?.last, abs(n.start - last.end) < 0.02 { phrases[phrases.count - 1].append(n) } else { phrases.append([n]) }
+                if let last = phrases.last?.last, abs(n.start - last.end) < 0.02, (last.guess ?? false) == (n.guess ?? false) {
+                    phrases[phrases.count - 1].append(n)
+                } else {
+                    phrases.append([n])
+                }
             }
             let style = StrokeStyle(lineWidth: barH, lineCap: .round, lineJoin: .round)
             for phrase in phrases {
@@ -72,6 +76,12 @@ public struct PitchGuideView: View {
                 }
                 let startX = playX + CGFloat(phrase[0].start - time) * pps
                 let endX = playX + CGFloat(phrase[phrase.count - 1].end - time) * pps
+                // A borrowed note (no melody heard there) is a dotted hint of when to sing, not a pitch to match.
+                if phrase[0].guess == true {
+                    let dots = StrokeStyle(lineWidth: barH * 0.55, lineCap: .round, dash: [0.1, barH * 0.9])
+                    ctx.stroke(path, with: .color(.white.opacity(startX < playX ? 0.6 : 0.35)), style: dots)
+                    continue
+                }
                 ctx.stroke(path, with: .color(.white.opacity(0.28)), style: style)
                 if startX < playX {
                     var sung = ctx

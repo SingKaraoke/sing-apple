@@ -6,12 +6,15 @@ public struct PitchNote: Codable, Sendable, Hashable {
     public var end: TimeInterval
     public var midi: Float
     public var endMidi: Float?
+    /// No melody was heard here: the note is borrowed from the neighbouring words, as a hint of when to sing.
+    public var guess: Bool?
 
-    public init(start: TimeInterval, end: TimeInterval, midi: Float, endMidi: Float? = nil) {
+    public init(start: TimeInterval, end: TimeInterval, midi: Float, endMidi: Float? = nil, guess: Bool? = nil) {
         self.start = start
         self.end = end
         self.midi = midi
         self.endMidi = endMidi
+        self.guess = guess
     }
 
     public var finalMidi: Float { endMidi ?? midi }
@@ -29,8 +32,23 @@ public struct PitchTrack: Codable, Sendable, Hashable {
     public var notes: [PitchNote]
     public var low: Float
     public var high: Float
+    /// Fingerprint of the lyric timing the melody was cleaned with; a new timing means a new extraction.
+    public var lyricsKey: String?
 
-    public static let currentVersion = 2
+    /// 3: shorter syllables kept, quieter singing kept, lyric offset applied.
+    public static let currentVersion = 3
+
+    /// A stable fingerprint of the words' timing (10 ms steps).
+    public static func lyricsKey(_ lyrics: Lyrics?) -> String? {
+        guard let lyrics, lyrics.kind >= .word else { return nil }
+        var h: UInt64 = 1469598103934665603
+        for seg in lyrics.lines.flatMap(\.segments) {
+            for v in [Int64((seg.start * 100).rounded()), Int64((seg.end * 100).rounded())] {
+                h = (h ^ UInt64(bitPattern: v)) &* 1099511628211
+            }
+        }
+        return String(h, radix: 36)
+    }
 
     public init(version: Int = 1, notes: [PitchNote]) {
         self.version = version
@@ -61,6 +79,82 @@ public struct PitchTrack: Codable, Sendable, Hashable {
         var end = lo
         while end < notes.count, notes[end].start <= range.upperBound { end += 1 }
         return notes[lo..<end]
+    }
+
+    /// The display version for word-timed lyrics: one bar per sung syllable, at the pitch heard there,
+    /// so every word on screen has its note and its start is where to come in. Long syllables that move
+    /// keep their shape. Syllables where no melody was heard borrow their neighbours' note, marked `guess`.
+    public func aligned(to lyrics: Lyrics) -> PitchTrack {
+        let syllables = lyrics.lines.flatMap(\.segments).filter { seg in
+            seg.end - seg.start >= 0.05 && seg.text.contains { $0.isLetter || $0.isNumber }
+        }
+        var bars: [[PitchNote]?] = []
+        for seg in syllables {
+            var pieces: [PitchNote] = []
+            for n in notes(in: seg.start...seg.end) {
+                let a = max(n.start, seg.start), b = min(n.end, seg.end)
+                guard b - a >= 0.03 else { continue }
+                let m0 = n.midi(at: a), m1 = n.midi(at: b)
+                let piece = abs(m1 - m0) >= 1.5 ? PitchNote(start: a, end: b, midi: m0, endMidi: m1) : PitchNote(start: a, end: b, midi: (m0 + m1) / 2)
+                if let last = pieces.last, last.endMidi == nil, piece.endMidi == nil, abs(last.midi - piece.midi) < 1, a - last.end < 0.12 {
+                    let w0 = last.end - last.start, w1 = b - a
+                    pieces[pieces.count - 1] = PitchNote(start: last.start, end: b, midi: Float((Double(last.midi) * w0 + Double(piece.midi) * w1) / (w0 + w1)))
+                } else {
+                    pieces.append(piece)
+                }
+            }
+            let heard = pieces.reduce(0) { $0 + $1.end - $1.start }
+            let length = seg.end - seg.start
+            guard heard >= min(0.08, length * 0.25) else { bars.append(nil); continue }
+            if pieces.count > 1 { pieces = pieces.filter { $0.end - $0.start >= 0.07 } }
+            if pieces.isEmpty { bars.append(nil); continue }
+            // The bar covers the whole syllable: the first piece starts with it, gaps are bridged.
+            pieces[0].start = seg.start
+            for k in 0..<(pieces.count - 1) { pieces[k].end = pieces[k + 1].start }
+            pieces[pieces.count - 1].end = seg.end
+            for k in pieces.indices where pieces[k].endMidi == nil { pieces[k].midi = pieces[k].midi.rounded() }
+            bars.append(pieces)
+        }
+        // A syllable an octave away from both neighbours is a tracker slip: bring it back.
+        for i in bars.indices {
+            guard let cur = bars[i] else { continue }
+            let prev = bars[..<i].last { $0 != nil }??.last?.finalMidi
+            let next = bars[(i + 1)...].first { $0 != nil }??.first?.midi
+            guard let ref = prev ?? next, let m = cur.first?.midi, abs(m - ref) > 8, next.map({ abs(m - $0) > 8 }) ?? true else { continue }
+            bars[i] = cur.map { n in
+                var n = n
+                n.midi = Self.foldOctave(n.midi, toward: ref)
+                n.endMidi = n.endMidi.map { Self.foldOctave($0, toward: ref) }
+                return n
+            }
+        }
+        var out: [PitchNote] = []
+        for (i, seg) in syllables.enumerated() {
+            var pieces: [PitchNote]
+            if let b = bars[i] {
+                pieces = b
+            } else {
+                // Borrow the closest heard note within a few seconds; without one, leave the word bare.
+                let before = (0..<i).reversed().first { bars[$0] != nil && seg.start - syllables[$0].end < 4 }
+                let after = ((i + 1)..<syllables.count).first { bars[$0] != nil && syllables[$0].start - seg.end < 4 }
+                let src = [before, after].compactMap { $0 }.min { a, b in
+                    abs(syllables[a].start - seg.start) < abs(syllables[b].start - seg.start)
+                }
+                guard let src, let m = (src < i ? bars[src]?.last?.finalMidi : bars[src]?.first?.midi) else { continue }
+                pieces = [PitchNote(start: seg.start, end: seg.end, midi: m.rounded(), guess: true)]
+            }
+            // A small break between syllables shows where each one starts.
+            if let nextStart = i + 1 < syllables.count ? syllables[i + 1].start : nil, nextStart - seg.end < 0.05 {
+                let cut = min(0.05, (seg.end - seg.start) * 0.15)
+                pieces[pieces.count - 1].end = max(pieces[pieces.count - 1].start + 0.02, pieces[pieces.count - 1].end - cut)
+            }
+            out.append(contentsOf: pieces)
+        }
+        var t = PitchTrack(version: version, notes: out.sorted { $0.start < $1.start })
+        t.low = low
+        t.high = high
+        t.lyricsKey = lyricsKey
+        return t
     }
 
     /// A calmer version for display: close notes merge into longer bars that follow the melody's trend.
