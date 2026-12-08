@@ -3,7 +3,7 @@ import AVFoundation
 import Foundation
 import Network
 
-/// Phones and tablets as wireless mics: each sends 20 ms UDP packets of 24 kHz 16-bit mono,
+/// Phones and tablets as wireless mics: each sends 5 to 20 ms UDP packets of 24 kHz 16-bit mono,
 /// prefixed with an 8-byte key handed out over HTTP and a 4-byte sequence number.
 final class PhoneMicReceiver: @unchecked Sendable {
     static let sampleRate = 24000.0
@@ -11,7 +11,8 @@ final class PhoneMicReceiver: @unchecked Sendable {
     private var listener: NWListener?
     private var keys: [Data: String] = [:]
     private var lastPacket: [Data: Date] = [:]
-    let ring = MonoRing()
+    /// 20 ms of cushion against Wi-Fi jitter, never more than 50 ms behind.
+    let ring = MonoRing(cushion: 480, ceiling: 1200)
     let pitch = LivePitch()
     let meter = LevelMeter()
     private(set) var port: UInt16 = 0
