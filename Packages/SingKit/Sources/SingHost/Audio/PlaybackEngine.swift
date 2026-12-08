@@ -672,7 +672,14 @@ final class MonoRing: @unchecked Sendable {
     private var buf = [Float](repeating: 0, count: 1 << 15)
     private var readPos = 0
     private var available = 0
-    private let cushion = 1536
+    private let cushion: Int
+    private let ceiling: Int
+
+    /// Keeps about `cushion` samples queued and drops the oldest audio once more than `ceiling` pile up.
+    init(cushion: Int = 1536, ceiling: Int = 4608) {
+        self.cushion = cushion
+        self.ceiling = ceiling
+    }
 
     func write(_ s: [Float]) {
         lock.withLock {
@@ -680,7 +687,7 @@ final class MonoRing: @unchecked Sendable {
                 buf[(readPos + available) % buf.count] = x
                 if available < buf.count { available += 1 } else { readPos = (readPos + 1) % buf.count }
             }
-            if available > cushion * 3 {
+            if available > ceiling {
                 let drop = available - cushion
                 readPos = (readPos + drop) % buf.count
                 available -= drop
