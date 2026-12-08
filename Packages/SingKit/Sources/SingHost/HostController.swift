@@ -74,6 +74,8 @@ public final class HostController: HostAPI {
     public internal(set) var funFacts: [String] = []
     @ObservationIgnored var meterTask: Task<Void, Never>?
     @ObservationIgnored var channelKeepers = (0..<4).map { _ in ScoreKeeper() }
+    /// One score per phone or tablet used as a mic, by pad id.
+    @ObservationIgnored var phoneKeepers: [String: ScoreKeeper] = [:]
     @ObservationIgnored var usedLoop = false
     @ObservationIgnored var inMaintenance = false
     @ObservationIgnored var uploads: [PendingUpload] = []
@@ -461,6 +463,7 @@ public final class HostController: HostAPI {
         scoreFrames = 0
         scoreKeeper = ScoreKeeper()
         channelKeepers = (0..<4).map { _ in ScoreKeeper() }
+        phoneKeepers = [:]
         pitchTask?.cancel()
         pitchTask = Task { [weak self] in
             while !Task.isCancelled {
@@ -485,6 +488,11 @@ public final class HostController: HostAPI {
         if mic.channelCount > 1 {
             let levels = mic.channelLevels
             for c in 0..<mic.channelCount { channelKeepers[c].add(time: t, sungMidi: mic.channelPitch[c].midi.map { $0 - shift }, level: levels[c]) }
+        }
+        let streaming = Set(mic.phones.activeDevices.map(\.padID))
+        for d in mic.phones.devices {
+            let on = streaming.contains(d.padID)
+            phoneKeepers[d.padID, default: ScoreKeeper()].add(time: t, sungMidi: on ? d.pitch.midi.map { $0 - shift } : nil, level: on ? d.meter.value : 0)
         }
         correctPitch(target: pitchTrack?.target(at: t).map { $0 + shift })
         guard let sung = sungNow.map({ $0 - shift }) else { return }
@@ -829,6 +837,16 @@ public final class HostController: HostAPI {
             )
             Task { await learnRange(entry.singers) }
             lastResult?.perSinger = micScores(entry) ?? (entry.battle == true ? battleScores(entry) : duetScores(entry))
+            let details = singerScores(entry)
+            if !details.isEmpty {
+                lastResult?.details = details
+                if details.count >= 2 {
+                    lastResult?.perSinger = details.map { RankedName(name: $0.name, count: $0.total, colorHex: $0.colorHex) }
+                    let average = details.map(\.total).reduce(0, +) / details.count
+                    lastResult?.total = average
+                    lastResult?.grade = ScoreKeeper.grade(average)
+                }
+            }
             if entry.battle == true, let parts = lastResult?.perSinger, let win = parts.max(by: { $0.count < $1.count }) {
                 lastResult?.title = "\(win.name) wins the battle!"
             }
@@ -841,6 +859,7 @@ public final class HostController: HostAPI {
                 lastResult?.grade = nil
                 lastResult?.categories = []
                 lastResult?.perSinger = nil
+                lastResult?.details = nil
                 lastResult?.title = "Bravo!"
             } else {
                 commentWithAI(entryID: entry.id)

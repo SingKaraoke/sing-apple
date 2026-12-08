@@ -14,3 +14,15 @@ public struct PhoneMicSession: Codable, Sendable {
         self.samplesPerPacket = samplesPerPacket
     }
 }
+
+/// Who sings into this device, and which part of a duet.
+public struct PhoneMicStart: Codable, Sendable {
+    public var singerID: SingerID?
+    /// A lyrics agent id such as "v1"; nil sings every line.
+    public var voice: String?
+
+    public init(singerID: SingerID? = nil, voice: String? = nil) {
+        self.singerID = singerID
+        self.voice = voice
+    }
+}

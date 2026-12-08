@@ -25,10 +25,10 @@ extension HostController {
     }
 
     /// Starts the wireless-mic receiver if needed and hands this device a key.
-    public func startPhoneMic(pad: PadIdentity) throws -> PhoneMicSession {
+    public func startPhoneMic(pad: PadIdentity, start: PhoneMicStart = PhoneMicStart()) throws -> PhoneMicSession {
         let p = UInt16(port + 2)
         try mic.phones.start(port: p)
-        let key = mic.phones.issueKey(for: pad.padID, name: pad.name)
+        let key = mic.phones.issueKey(for: pad.padID, name: pad.name, singerID: start.singerID, voice: start.voice)
         applySourceGains()
         // The Mac's own mic can stay off: the phones then feed the mic chain alone.
         syncMicEngine()

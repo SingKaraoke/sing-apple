@@ -73,7 +73,7 @@ struct ScoreRevealStage: View {
                 HStack(spacing: 30 * scale) {
                     ForEach(parts) { p in
                         VStack(spacing: 2 * scale) {
-                            Text("\(p.count)").font(.system(size: 48 * scale, weight: .black, design: .rounded)).monospacedDigit()
+                            Text(ScoreKeeper.grade(p.count)).font(.system(size: 48 * scale, weight: .black, design: .rounded))
                             Text(p.name).font(.system(size: 22 * scale, weight: .semibold)).opacity(0.8)
                         }
                         .foregroundStyle(p.colorHex.map { Color(hex: $0) } ?? theme.text)

@@ -120,7 +120,7 @@ public struct SingAPIClient: Sendable {
 
     public func displayPitch(_ id: SongID) async throws -> PitchTrack { try await get("v1/songs/\(id)/pitch") }
 
-    public func startPhoneMic() async throws -> PhoneMicSession { try await send("v1/mic/phone", method: "POST", body: [String: String]()) }
+    public func startPhoneMic(_ start: PhoneMicStart = PhoneMicStart()) async throws -> PhoneMicSession { try await send("v1/mic/phone", method: "POST", body: start) }
     public func stopPhoneMic() async throws { let _: [String: Bool] = try await send("v1/mic/phone", method: "DELETE", body: [String: String]()) }
     public func searchLines(_ q: String) async throws -> SearchResponse { try await get("v1/lines", query: [URLQueryItem(name: "q", value: q)]) }
     public func ask(_ sentence: String) async throws -> SearchResponse { try await get("v1/ask", query: [URLQueryItem(name: "q", value: sentence)]) }

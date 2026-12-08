@@ -72,7 +72,7 @@ public protocol HostAPI: AnyObject, Sendable {
     func reinstallBundledModels() async
     func integrityCheck() async -> Int
     func searchLines(_ q: String) async -> SearchResponse
-    func startPhoneMic(pad: PadIdentity) async throws -> PhoneMicSession
+    func startPhoneMic(pad: PadIdentity, start: PhoneMicStart) async throws -> PhoneMicSession
     func stopPhoneMic(pad: PadIdentity) async
 }
 
@@ -301,7 +301,8 @@ public final class SingServer: Sendable {
                 await api.reportBadLyrics(id, by: pad.name)
                 return json(["ok": true])
             case ("POST", ["mic", "phone"]):
-                return json(try await api.startPhoneMic(pad: pad))
+                let start = (try? SingProtocol.decoder().decode(PhoneMicStart.self, from: req.body)) ?? PhoneMicStart()
+                return json(try await api.startPhoneMic(pad: pad, start: start))
             case ("DELETE", ["mic", "phone"]):
                 await api.stopPhoneMic(pad: pad)
                 return json(["ok": true])

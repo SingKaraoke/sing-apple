@@ -2,6 +2,7 @@
 import AVFoundation
 import Foundation
 import Network
+import SingCore
 
 /// Phones and tablets as wireless mics: each sends 5 to 20 ms UDP packets of 24 kHz 16-bit mono,
 /// prefixed with an 8-byte key handed out over HTTP and a 4-byte sequence number.
@@ -17,6 +18,8 @@ final class PhoneMicReceiver: @unchecked Sendable {
         let pitch = LivePitch()
         let meter = LevelMeter()
         var lastPacket = Date.distantPast
+        var singerID: SingerID?
+        var voice: String?
         init(padID: String, name: String) { self.padID = padID; self.name = name }
     }
 
@@ -46,13 +49,16 @@ final class PhoneMicReceiver: @unchecked Sendable {
     }
 
     /// A new key for one device; it stops working when the device asks again or the Mac restarts.
-    func issueKey(for padID: String, name: String) -> Data {
+    func issueKey(for padID: String, name: String, singerID: SingerID? = nil, voice: String? = nil) -> Data {
         var bytes = [UInt8](repeating: 0, count: 8)
         _ = SecRandomCopyBytes(kSecRandomDefault, 8, &bytes)
         let key = Data(bytes)
         lock.withLock {
             keys = keys.filter { $0.value.padID != padID }
-            keys[key] = Device(padID: padID, name: name)
+            let d = Device(padID: padID, name: name)
+            d.singerID = singerID
+            d.voice = voice
+            keys[key] = d
         }
         return key
     }

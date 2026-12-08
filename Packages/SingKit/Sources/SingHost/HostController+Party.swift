@@ -18,6 +18,38 @@ extension HostController {
         scheduleBroadcast()
     }
 
+    /// The moments one duet part sings, group lines included.
+    func voiceRanges(_ voice: String) -> [(Double, Double)]? {
+        guard let l = lyrics, l.isDuet else { return nil }
+        return l.lines.filter { $0.agent == voice || ($0.agent.map { a in l.agents.first { $0.id == a }?.isGroup ?? false } ?? false) }.map { ($0.start, $0.end) }
+    }
+
+    /// A full result for each voice that had its own mic: each phone or tablet, and each channel of the Mac's interface.
+    func singerScores(_ entry: QueueEntry) -> [SingerScore] {
+        var out: [SingerScore] = []
+        func score(_ keeper: ScoreKeeper, id: String, pad: String?, singer: Singer?, name: String, voice: String?) {
+            guard keeper.voicedCount >= 30 else { return }
+            let ranges = voice.flatMap(voiceRanges)
+            let during: ((Double) -> Bool)? = ranges.map { rs in { t in rs.contains { t >= $0.0 - 0.2 && t <= $0.1 + 0.2 } } }
+            guard let r = keeper.result(track: pitchTrack, upTo: playback.duration, tolerance: scoreTolerance, during: during) else { return }
+            out.append(SingerScore(id: id, padID: pad, singerID: singer?.id, name: singer?.name ?? name, colorHex: singer?.colorHex, voice: voice,
+                                   total: r.total, grade: ScoreKeeper.grade(r.total), title: ScoreKeeper.title(for: r.categories), comment: Self.comment(r.total, r.categories), categories: r.categories))
+        }
+        for d in mic.phones.devices {
+            guard let k = phoneKeepers[d.padID] else { continue }
+            let singer = d.singerID.flatMap { id in entry.singers.first { $0.id == id } ?? singers.first { $0.id == id } }
+            score(k, id: "phone-\(d.padID)", pad: d.padID, singer: singer, name: d.name, voice: d.voice)
+        }
+        if mic.channelCount > 1, mic.usesMacMic {
+            for (i, s) in entry.singers.prefix(4).enumerated() {
+                let ch = settings.playback.micSlots.indices.contains(i) ? settings.playback.micSlots[i] : i
+                guard ch < mic.channelCount else { continue }
+                score(channelKeepers[ch], id: "input-\(ch)", pad: nil, singer: s, name: s.name, voice: nil)
+            }
+        }
+        return out
+    }
+
     /// Splits a duet by the lyrics' singer parts: the first singer takes the first voice, and so on.
     func duetScores(_ entry: QueueEntry) -> [RankedName]? {
         guard entry.singers.count >= 2, let l = lyrics, l.isDuet else { return nil }

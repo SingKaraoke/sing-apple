@@ -35,6 +35,8 @@ public struct PerformanceResult: Codable, Sendable, Hashable {
     public var perSinger: [RankedName]?
     /// How loud the room cheered, 0 to 100, measured on the mics right after the song.
     public var applause: Int?
+    /// One full result per voice when singers had their own mic (a phone, or a channel of the Mac's interface).
+    public var details: [SingerScore]?
 
     public init(entryID: String, songTitle: String, artist: String, singers: [Singer], total: Int?, grade: String?, title: String, comment: String, categories: [ScoreCategory], badges: [String], leaderboard: [RankedName], endedAt: Date = .now) {
         self.entryID = entryID
@@ -49,6 +51,35 @@ public struct PerformanceResult: Codable, Sendable, Hashable {
         self.badges = badges
         self.leaderboard = leaderboard
         self.endedAt = endedAt
+    }
+}
+
+public struct SingerScore: Codable, Sendable, Hashable, Identifiable {
+    /// The mic source id ("phone-<padID>" or "input-<channel>").
+    public var id: String
+    public var padID: String?
+    public var singerID: SingerID?
+    public var name: String
+    public var colorHex: String?
+    public var voice: String?
+    public var total: Int
+    public var grade: String
+    public var title: String
+    public var comment: String
+    public var categories: [ScoreCategory]
+
+    public init(id: String, padID: String? = nil, singerID: SingerID? = nil, name: String, colorHex: String? = nil, voice: String? = nil, total: Int, grade: String, title: String, comment: String, categories: [ScoreCategory]) {
+        self.id = id
+        self.padID = padID
+        self.singerID = singerID
+        self.name = name
+        self.colorHex = colorHex
+        self.voice = voice
+        self.total = total
+        self.grade = grade
+        self.title = title
+        self.comment = comment
+        self.categories = categories
     }
 }
 
