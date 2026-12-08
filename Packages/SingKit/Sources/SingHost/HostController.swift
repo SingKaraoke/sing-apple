@@ -998,6 +998,8 @@ public final class HostController: HostAPI {
         } catch {
             micError = error.localizedDescription
             lastError = "Microphone: \(error.localizedDescription)"
+            // Phones used as mics go through the same chain: without the Mac's mic they must still be heard.
+            if mic.phones.hasDevices { try? mic.start(macMic: false) }
         }
         scheduleBroadcast()
     }
@@ -1056,7 +1058,7 @@ public final class HostController: HostAPI {
     /// and a device is used as a mic, and not at all otherwise.
     func syncMicEngine() {
         if settings.playback.micEnabled {
-            if mic.isRunning, !mic.usesMacMic { mic.stop() }
+            if mic.isRunning, !mic.usesMacMic, micError == nil || !mic.phones.hasDevices { mic.stop() }
             if !mic.isRunning { Task { await startMic() } }
         } else if mic.phones.hasDevices {
             if mic.isRunning, mic.usesMacMic { mic.stop() }
