@@ -524,11 +524,11 @@ public final class HostController: HostAPI {
     }
 
     @discardableResult
-    public func addSinger(name: String, emoji: String?, padID: String?) async throws -> Singer {
+    public func addSinger(name: String, emoji: String?, colorHex: String? = nil, padID: String?) async throws -> Singer {
         let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { throw ErrorBody(code: "name", message: "A name is needed") }
         if let existing = singers.first(where: { $0.name.caseInsensitiveCompare(trimmed) == .orderedSame }) { return existing }
-        let color = Singer.palette[singers.count % Singer.palette.count]
+        let color = colorHex.flatMap { $0.hasPrefix("#") && $0.count == 7 ? $0 : nil } ?? Singer.palette[singers.count % Singer.palette.count]
         let record = try await database.writer.write { db -> SingerRecord in
             var r = SingerRecord(name: trimmed, emoji: emoji, colorHex: color, createdByPad: padID)
             try r.insert(db)
@@ -1281,8 +1281,8 @@ public final class HostController: HostAPI {
 
     public func singers() async -> [Singer] { singers }
 
-    public func createSinger(name: String, emoji: String?, guest: Bool, pad: PadIdentity) async throws -> Singer {
-        let s = try await createSinger(name: name, emoji: emoji, pad: pad)
+    public func createSinger(name: String, emoji: String?, colorHex: String? = nil, guest: Bool, pad: PadIdentity) async throws -> Singer {
+        let s = try await createSinger(name: name, emoji: emoji, colorHex: colorHex, pad: pad)
         if guest, var r = await singerRecord(s.id), !r.isGuest, r.createdByPad == pad.padID {
             r.isGuest = true
             let rec = r
@@ -1293,8 +1293,12 @@ public final class HostController: HostAPI {
     }
 
     public func createSinger(name: String, emoji: String?, pad: PadIdentity) async throws -> Singer {
+        try await createSinger(name: name, emoji: emoji, colorHex: nil, pad: pad)
+    }
+
+    public func createSinger(name: String, emoji: String?, colorHex: String?, pad: PadIdentity) async throws -> Singer {
         try requireGuestPermission(pad, settings.privacy.guestsCanCreateSingers || singers.contains { $0.name.caseInsensitiveCompare(name.trimmingCharacters(in: .whitespaces)) == .orderedSame }, "Ask the host to add you as a singer.")
-        return try await addSinger(name: name, emoji: emoji?.isEmpty == true ? nil : emoji, padID: pad.padID)
+        return try await addSinger(name: name, emoji: emoji?.isEmpty == true ? nil : emoji, colorHex: colorHex, padID: pad.padID)
     }
 
     public func stats(_ period: StatsPeriod) async throws -> StatsResponse {

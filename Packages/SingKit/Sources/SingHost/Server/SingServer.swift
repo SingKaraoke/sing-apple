@@ -49,7 +49,7 @@ public protocol HostAPI: AnyObject, Sendable {
     func humSearch(_ audio: Data) async throws -> [SongSummary]
     func reelFile(token: String) async -> URL?
     func displayPitch(songID: SongID) async -> PitchTrack?
-    func createSinger(name: String, emoji: String?, guest: Bool, pad: PadIdentity) async throws -> Singer
+    func createSinger(name: String, emoji: String?, colorHex: String?, guest: Bool, pad: PadIdentity) async throws -> Singer
     func updateSingerPrefs(_ id: SingerID, _ p: SingerPrefs, pad: PadIdentity?) async throws
     func renameSinger(_ id: SingerID, name: String, emoji: String?, colorHex: String?) async
     func setSingerPIN(_ id: SingerID, pin: String?, pad: PadIdentity?) async throws
@@ -80,6 +80,8 @@ public struct NewSinger: Codable, Sendable {
     public var name: String
     public var emoji: String?
     public var guest: Bool?
+    /// A hex colour such as "#7BE07B"; picked from the palette when missing.
+    public var colorHex: String?
 
     public init(name: String, emoji: String?) {
         self.name = name
@@ -283,7 +285,7 @@ public final class SingServer: Sendable {
                 return json(await api.singers())
             case ("POST", ["singers"]):
                 let body = try SingProtocol.decoder().decode(NewSinger.self, from: req.body)
-                return json(try await api.createSinger(name: body.name, emoji: body.emoji, guest: body.guest ?? false, pad: pad))
+                return json(try await api.createSinger(name: body.name, emoji: body.emoji, colorHex: body.colorHex, guest: body.guest ?? false, pad: pad))
             case (_, let p) where p.count >= 3 && p[0] == "singers":
                 guard let id = Int64(p[1]) else { return error(400, "badRequest", "Bad singer id") }
                 return try await singerRoute(req, id, Array(p.dropFirst(2)), pad: pad, api: api)
