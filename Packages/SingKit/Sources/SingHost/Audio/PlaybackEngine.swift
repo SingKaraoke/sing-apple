@@ -452,6 +452,18 @@ public final class MicEngine {
     /// Starts the mic chain. With `macMic` false only the phones feed it, and the Mac's input stays closed.
     public func start(macMic: Bool = true) throws {
         guard !isRunning else { return }
+        do {
+            try startOnce(macMic: macMic)
+        } catch {
+            // A device switched under us can leave the engine half set up: start over on a fresh one.
+            if let aggregate { AudioDevices.destroyAggregate(aggregate) }
+            aggregate = nil
+            rebuildEngine()
+            try startOnce(macMic: macMic)
+        }
+    }
+
+    private func startOnce(macMic: Bool) throws {
         if !macMic, inputTouched { rebuildEngine() }
         usesMacMic = macMic
         if !macMic { return try startPhonesOnly() }
@@ -473,8 +485,12 @@ public final class MicEngine {
                 }
             }
         }
-        let format = engine.inputNode.outputFormat(forBus: 0)
-        guard format.channelCount > 0, format.sampleRate > 0 else { throw SeparationError.badAudio("no microphone") }
+        // Build the chain on the mic's real hardware format. The node's own output format can still hold
+        // an older device's rate (44.1 kHz vs 48 kHz), and a tap on it then fails with "format mismatch".
+        let hw = engine.inputNode.inputFormat(forBus: 0)
+        guard hw.channelCount > 0, hw.sampleRate > 0,
+              let format = AVAudioFormat(standardFormatWithSampleRate: hw.sampleRate, channels: hw.channelCount)
+        else { throw SeparationError.badAudio("no microphone") }
         let input = engine.inputNode
         let mixer = engine.mainMixerNode
         channelCount = max(1, min(4, Int(format.channelCount)))
@@ -529,7 +545,7 @@ public final class MicEngine {
             engine.connect(reverb, to: limiter, format: stereo)
             engine.connect(limiter, to: mixer, format: stereo)
             input.removeTap(onBus: 0)
-            input.installTap(onBus: 0, bufferSize: 1024, format: format, block: tapBlock)
+            input.installTap(onBus: 0, bufferSize: 1024, format: nil, block: tapBlock)
         }
         configured = true
         applyGain()
@@ -548,7 +564,12 @@ public final class MicEngine {
     /// A fresh engine that has never opened the Mac's input (an engine keeps its input once touched).
     private func rebuildEngine() {
         let nodes: [AVAudioNode?] = [inputMixer, eq, tuner, delay, reverb, limiter, splitSource, phoneSource]
-        for n in nodes.compactMap({ $0 }) where n.engine === engine { engine.detach(n) }
+        let old = engine
+        try? objc {
+            old.stop()
+            if self.inputTouched { old.inputNode.removeTap(onBus: 0) }
+            for n in nodes.compactMap({ $0 }) where n.engine === old { old.detach(n) }
+        }
         engine = AVAudioEngine()
         configured = false
         inputTouched = false
@@ -609,11 +630,11 @@ public final class MicEngine {
                 var peak: Float = 0
                 for i in 0..<n { peak = max(peak, abs(ch[i])) }
                 channels[c].0.value = peak
-                if count > 1 { channels[c].1.process(ch, count: n, sampleRate: sampleRate) }
+                if count > 1 { channels[c].1.process(ch, count: n, sampleRate: buf.format.sampleRate) }
                 if peak > loudest { loudest = peak; loudestChannel = c }
             }
             meter.value = loudest
-            pitch.process(data[loudestChannel], count: n, sampleRate: sampleRate)
+            pitch.process(data[loudestChannel], count: n, sampleRate: buf.format.sampleRate)
             if let ring {
                 let g = gains.values
                 var mixed = [Float](repeating: 0, count: n)
