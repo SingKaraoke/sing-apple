@@ -549,7 +549,7 @@ public final class HostController: HostAPI {
     }
 
     public func removeFromQueue(_ id: String, by pad: PadIdentity?) throws {
-        if let pad, pad.role != .host {
+        if let pad, pad.role != .host, !settings.privacy.guestsControlLive {
             guard settings.queue.guestsCanRemoveOwn, queue.entries.first(where: { $0.id == id })?.addedBy == pad.padID else { throw QueueError.notAllowed }
         }
         let removed = try queue.remove(id)
@@ -1127,7 +1127,7 @@ public final class HostController: HostAPI {
         }
         try checkPairAttempt()
         let role: PadRole
-        if request.code == hostCode { role = .host } else if request.code == guestCode { role = .guest } else {
+        if request.code == hostCode { role = .host } else if request.code == guestCode { role = settings.privacy.appsJoinAsHost && request.deviceModel != "web" ? .host : .guest } else {
             pairFailed()
             throw ErrorBody(code: "code", message: "That code is not right. Check the code on the TV or the Mac.")
         }
@@ -1286,20 +1286,21 @@ public final class HostController: HostAPI {
 
     public func handle(_ message: ClientMessage, from pad: PadIdentity) async throws {
         let host = pad.role == .host
+        let live = host || settings.privacy.guestsControlLive
         switch message {
         case .enqueue(let e):
             guard host || settings.queue.guestsCanQueue else { throw QueueError.notAllowed }
             for id in e.singerIDs where !(await mayActAs(id, pad: pad)) {
                 throw ErrorBody(code: "pin", message: "\(singers.first { $0.id == id }?.name ?? "That singer") has a PIN. Enter it on this device first.")
             }
-            try await enqueue(songID: e.songID, singerIDs: e.singerIDs, playNext: e.playNext && host, by: pad.padID, battle: e.battle ?? false)
+            try await enqueue(songID: e.songID, singerIDs: e.singerIDs, playNext: e.playNext && live, by: pad.padID, battle: e.battle ?? false)
         case .remove(let id):
             try removeFromQueue(id, by: pad)
         case .move(let m):
-            guard host else { throw QueueError.notAllowed }
+            guard live else { throw QueueError.notAllowed }
             try moveInQueue(m.entryID, to: m.toIndex)
         case .transport(let c):
-            guard host else { throw QueueError.notAllowed }
+            guard live else { throw QueueError.notAllowed }
             switch c {
             case .play, .pause: togglePause()
             case .skip: await playNext()
@@ -1307,10 +1308,10 @@ public final class HostController: HostAPI {
             case .stop: stopPlayback()
             }
         case .seek(let ms):
-            guard host else { throw QueueError.notAllowed }
+            guard live else { throw QueueError.notAllowed }
             seek(to: Double(ms) / 1000)
         case .setGuideVocal(let v):
-            guard host else { throw QueueError.notAllowed }
+            guard live else { throw QueueError.notAllowed }
             setGuideVocal(v)
         case .updateSettings(let s):
             settings = try mergeSettings(s, from: pad)
@@ -1321,19 +1322,19 @@ public final class HostController: HostAPI {
             guard host else { throw QueueError.notAllowed }
             dismissRequest(id)
         case .setKey(let k):
-            guard host else { throw QueueError.notAllowed }
+            guard live else { throw QueueError.notAllowed }
             setKey(k)
         case .setTempo(let t):
-            guard host else { throw QueueError.notAllowed }
+            guard live else { throw QueueError.notAllowed }
             setTempo(t)
         case .setLyricOffset(let ms):
-            guard host else { throw QueueError.notAllowed }
+            guard live else { throw QueueError.notAllowed }
             setLyricOffset(ms)
         case .setLoop(let l):
-            guard host else { throw QueueError.notAllowed }
+            guard live else { throw QueueError.notAllowed }
             setLoop(start: l.startMs, end: l.endMs)
         case .setMicPreset(let p):
-            guard host, MicPreset(rawValue: p) != nil else { throw QueueError.notAllowed }
+            guard live, MicPreset(rawValue: p) != nil else { throw QueueError.notAllowed }
             settings.playback.micPreset = p
         case .deviceStatus(let b):
             recordStatus(pad, battery: b)

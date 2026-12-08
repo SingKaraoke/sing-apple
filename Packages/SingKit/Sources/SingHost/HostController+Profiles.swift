@@ -262,10 +262,11 @@ extension HostController {
     /// Merges settings from a pad, section by section, honoring the owner's locks.
     func mergeSettings(_ incoming: SingSettings, from pad: PadIdentity) throws -> SingSettings {
         func allowed(_ section: String) -> Bool {
-            switch settings.locks[section] ?? "hosts" {
+            switch settings.locks[section] {
             case "guests": true
             case "mac": false
-            default: pad.role == .host
+            case "hosts": pad.role == .host
+            default: pad.role == .host || (settings.privacy.guestsControlLive && ["playback", "queue"].contains(section))
             }
         }
         var next = settings

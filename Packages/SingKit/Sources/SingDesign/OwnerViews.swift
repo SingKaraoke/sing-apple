@@ -178,6 +178,8 @@ public struct PrivacySettingsSection: View {
             Toggle("Guests can see stats", isOn: $privacy.guestsSeeStats)
             Toggle("Guests can request songs", isOn: $privacy.guestsCanRequest)
             Toggle("Guests can add themselves as singers", isOn: $privacy.guestsCanCreateSingers)
+            Toggle("Guests control the live show (volumes, effects, sync, key, queue)", isOn: $privacy.guestsControlLive)
+            Toggle("The Sing! app joins as host with the TV's QR code", isOn: $privacy.appsJoinAsHost)
         } header: { Text("Privacy") } footer: {
             Text("Family mode hides explicit songs from the catalog and songs you mark as not for kids. With history off, nothing about tonight is saved or recorded.")
         }

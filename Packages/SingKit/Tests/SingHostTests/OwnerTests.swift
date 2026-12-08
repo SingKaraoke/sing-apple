@@ -21,7 +21,8 @@ struct OwnerTests {
         var hostPad = SingAPIClient(endpoint: endpoint)
         hostPad.token = try await hostPad.pair(code: host.hostCode, deviceName: "Host", deviceModel: "t").token
         var guest = SingAPIClient(endpoint: endpoint)
-        let guestPair = try await guest.pair(code: host.guestCode, deviceName: "Guest", deviceModel: "t")
+        let guestPair = try await guest.pair(code: host.guestCode, deviceName: "Guest", deviceModel: "web")
+        #expect(guestPair.role == .guest)
         guest.token = guestPair.token
 
         // No PIN: a host pad is the owner, a guest is not.
@@ -58,7 +59,9 @@ struct OwnerTests {
         await #expect(throws: ClientError.self) { try await guest.singers() }
 
         host.settings.network.maxPads = 1
-        await #expect(throws: ClientError.self) { try await SingAPIClient(endpoint: endpoint).pair(code: host.guestCode, deviceName: "x", deviceModel: "t") }
+        await #expect(throws: ClientError.self) { try await SingAPIClient(endpoint: endpoint).pair(code: host.guestCode, deviceName: "x", deviceModel: "web") }
+        host.settings.network.maxPads = 0
+        #expect(try await SingAPIClient(endpoint: endpoint).pair(code: host.guestCode, deviceName: "Tablet", deviceModel: "android").role == .host)
     }
 }
 
@@ -78,7 +81,7 @@ struct ProfileTests {
         var hostPad = SingAPIClient(endpoint: ep)
         hostPad.token = try await hostPad.pair(code: host.hostCode, deviceName: "Host", deviceModel: "t").token
         var guest = SingAPIClient(endpoint: ep)
-        guest.token = try await guest.pair(code: host.guestCode, deviceName: "Guest", deviceModel: "t").token
+        guest.token = try await guest.pair(code: host.guestCode, deviceName: "Guest", deviceModel: "web").token
 
         let lea = try await guest.createSinger(name: "Léa", emoji: nil)
         var prefs = SingerPrefs()
@@ -87,7 +90,7 @@ struct ProfileTests {
         try await guest.updateSingerPrefs(lea.id, prefs)
         try await guest.setSingerPIN(lea.id, pin: "1234")
         var other = SingAPIClient(endpoint: ep)
-        other.token = try await other.pair(code: host.guestCode, deviceName: "Other", deviceModel: "t").token
+        other.token = try await other.pair(code: host.guestCode, deviceName: "Other", deviceModel: "web").token
         await #expect(throws: ClientError.self) { try await other.updateSingerPrefs(lea.id, SingerPrefs()) }
         try await other.unlockSinger(lea.id, pin: "1234")
         try await other.updateSingerPrefs(lea.id, prefs)

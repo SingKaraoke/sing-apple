@@ -348,6 +348,10 @@ public struct PrivacySettings: Codable, Sendable, Hashable {
     public var guestsSeeStats = true
     public var guestsCanRequest = true
     public var guestsCanCreateSingers = true
+    /// Guests may run the live show too: transport, volumes, effects, sync, key, tempo and the whole queue.
+    public var guestsControlLive = true
+    /// The Sing! app joining with the TV's code becomes a host; browsers stay guests.
+    public var appsJoinAsHost = true
 
     public init() {}
 
@@ -360,6 +364,8 @@ public struct PrivacySettings: Codable, Sendable, Hashable {
         guestsSeeStats = v(.guestsSeeStats, d.guestsSeeStats)
         guestsCanRequest = v(.guestsCanRequest, d.guestsCanRequest)
         guestsCanCreateSingers = v(.guestsCanCreateSingers, d.guestsCanCreateSingers)
+        guestsControlLive = v(.guestsControlLive, d.guestsControlLive)
+        appsJoinAsHost = v(.appsJoinAsHost, d.appsJoinAsHost)
     }
 }
 

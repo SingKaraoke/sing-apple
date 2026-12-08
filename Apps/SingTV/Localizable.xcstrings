@@ -1443,6 +1443,16 @@
         }
       }
     },
+    "Guests control the live show (volumes, effects, sync, key, queue)": {
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Les invités pilotent le live (volumes, effets, synchro, tonalité, file)"
+          }
+        }
+      }
+    },
     "Guests too": {
       "localizations": {
         "fr": {
@@ -4410,6 +4420,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Merci d'avoir chanté."
+          }
+        }
+      }
+    },
+    "The Sing! app joins as host with the TV's QR code": {
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "L'app Sing! se connecte en hôte avec le QR code de la TV"
           }
         }
       }
