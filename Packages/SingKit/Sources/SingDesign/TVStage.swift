@@ -277,9 +277,10 @@ struct LyricsColumn: View {
     var body: some View {
         GeometryReader { geo in
             let size = settings.lyricSize * scale
-            // About how many characters fit on one row at this size; longer lines are cut into pieces.
+            // A whole line is always shown at once: a long one wraps onto a second row, and one that would
+            // need more than two rows gets a slightly smaller type instead of being cut into pieces.
             let maxChars = max(14, Int(geo.size.width / (size * 0.5)))
-            let l = lyrics.splitForDisplay(maxChars: maxChars)
+            let l = lyrics
             let lines = l.lines
             let focus = focusIndex(l)
             let focusLine = lines[focus]
@@ -310,7 +311,7 @@ struct LyricsColumn: View {
                             .id("dots\(focus)")
                             .transition(.identity)
                     } else {
-                        lineView(focusLine, in: l, state: waiting ? .upcoming : .current, size: size)
+                        lineView(focusLine, in: l, state: waiting ? .upcoming : .current, size: fitted(size, focusLine, rowChars: maxChars))
                             .frame(maxWidth: .infinity, alignment: Alignment(horizontal: alignment(focusLine, in: l), vertical: .center))
                             .id("c\(focus)")
                             .transition(step)
@@ -332,6 +333,13 @@ struct LyricsColumn: View {
             .animation(.easeInOut(duration: 0.3), value: slot)
             .animation(.easeInOut(duration: 0.35), value: waiting)
         }
+    }
+
+    /// Type size for a line: full size up to two rows, then smaller (down to 70%) so it stays on about two rows.
+    private func fitted(_ size: CGFloat, _ line: LyricLine, rowChars: Int) -> CGFloat {
+        let chars = line.text.count
+        guard chars > rowChars * 2 else { return size }
+        return size * max(0.7, CGFloat(rowChars * 2) / CGFloat(chars))
     }
 
     enum LineState { case past, current, upcoming }
