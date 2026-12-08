@@ -142,6 +142,8 @@ public struct LiveState: Codable, Sendable, Hashable {
     public var joinURL: String? = nil
     /// Short facts about tonight for the idle screen.
     public var funFacts: [String]? = nil
+    /// Every voice input: the Mac's mic inputs and each phone or tablet streaming as a mic.
+    public var micSources: [MicSource]? = nil
     /// Separation progress keyed by song id as a string, so JSON keeps an object.
     public var preparingByID: [String: Double]
 
@@ -196,7 +198,9 @@ public enum ServerMessage: Sendable {
     public struct YoureUp: Codable, Sendable { public var songsAway: Int; public var entryID: String; public var singerID: SingerID
         public init(songsAway: Int, entryID: String, singerID: SingerID) { self.songsAway = songsAway; self.entryID = entryID; self.singerID = singerID } }
     public struct Meter: Codable, Sendable { public var levels: [Float]
-        public init(levels: [Float]) { self.levels = levels } }
+        /// Level of each mic source by `MicSource.id`.
+        public var sources: [String: Float]?
+        public init(levels: [Float], sources: [String: Float]? = nil) { self.levels = levels; self.sources = sources } }
     public struct Toast: Codable, Sendable { public var message: String
         public init(message: String) { self.message = message } }
 }
@@ -331,6 +335,26 @@ extension ClientMessage: Codable {
         case .deviceStatus(let b): try c.encode("deviceStatus", forKey: .type); try c.encode(Status(battery: b), forKey: .data)
         case .ping: try c.encode("ping", forKey: .type)
         }
+    }
+}
+
+public struct MicSource: Codable, Sendable, Hashable, Identifiable {
+    /// "input-<channel>" for the Mac's inputs, "phone-<padID>" for devices.
+    public var id: String
+    public var name: String
+    /// "input" or "phone".
+    public var kind: String
+    public var padID: String?
+    public var gain: Double
+    public var muted: Bool
+
+    public init(id: String, name: String, kind: String, padID: String? = nil, gain: Double = 1, muted: Bool = false) {
+        self.id = id
+        self.name = name
+        self.kind = kind
+        self.padID = padID
+        self.gain = gain
+        self.muted = muted
     }
 }
 

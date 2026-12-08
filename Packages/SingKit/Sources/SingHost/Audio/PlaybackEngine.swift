@@ -324,17 +324,36 @@ public final class MicEngine {
     private let limiter = AVAudioUnitEffect(audioComponentDescription: AudioComponentDescription(
         componentType: kAudioUnitType_Effect, componentSubType: kAudioUnitSubType_PeakLimiter,
         componentManufacturer: kAudioUnitManufacturer_Apple, componentFlags: 0, componentFlagsMask: 0))
-    private let eq = AVAudioUnitEQ(numberOfBands: 3)
+    private let eq = AVAudioUnitEQ(numberOfBands: 4)
     private let tuner = AVAudioUnitTimePitch()
+    private let distortion = AVAudioUnitDistortion()
+    private let doublerUnit = AVAudioUnitDelay()
     /// 0 disables the tuner so it adds no latency.
-    public var correctionStrength: Double = 0 {
-        didSet {
-            tuner.bypass = correctionStrength <= 0
-            if correctionStrength <= 0 { tuner.pitch = 0 }
-            if (correctionStrength > 0) != (oldValue > 0), isRunning { stop(); try? start(macMic: usesMacMic) }
-        }
+    public var correctionStrength: Double = 0 { didSet { tunerChanged(correctionStrength > 0 || oldValue > 0) } }
+    /// Hard, fast correction; uses the same tuner.
+    public var autoTune: Double = 0 { didSet { tunerChanged(autoTune > 0 || oldValue > 0) } }
+    /// Semitones up or down.
+    public var voicePitch: Double = 0 { didSet { applyTunerPitch(); tunerChanged(voicePitch != 0 || oldValue != 0) } }
+    public var doubler: Double = 0 { didSet { applyPreset() } }
+    public var telephone: Double = 0 { didSet { applyPreset() } }
+    public var robot: Double = 0 { didSet { applyPreset() } }
+    public var correctionCents: Float = 0 { didSet { applyTunerPitch() } }
+    /// Volume of the Mac's input when its channels are not mixed separately.
+    public var inputVolume: Float = 1 { didSet { if usesMacMic, inputTouched { engine.inputNode.volume = inputVolume } } }
+    private var tunerOn = false
+    var needsTuner: Bool { correctionStrength > 0 || autoTune > 0 || voicePitch != 0 }
+
+    private func applyTunerPitch() {
+        let limit: Float = autoTune > 0 ? 300 : 150
+        tuner.pitch = Float(voicePitch * 100) + max(-limit, min(limit, correctionCents))
     }
-    public var correctionCents: Float = 0 { didSet { tuner.pitch = max(-150, min(150, correctionCents)) } }
+
+    private func tunerChanged(_ touched: Bool) {
+        guard touched else { return }
+        tuner.bypass = !needsTuner
+        if !needsTuner { correctionCents = 0 }
+        if needsTuner != tunerOn, isRunning { stop(); try? start(macMic: usesMacMic) }
+    }
     private let inputMixer = AVAudioMixerNode()
     private var aggregate: AudioDeviceID?
     private var configured = false
@@ -417,10 +436,28 @@ public final class MicEngine {
         delay.wetDryMix = Float(min(70, delayMix + extra))
         delay.feedback = Float(feedback > 0 ? feedback : 30)
         delay.bypass = delay.wetDryMix <= 0
-        eq.bands[0].frequency = preset == .radio ? 300 : 90
-        eq.bands[1].gain = presence
+        let phone = Float(max(0, min(1, telephone)))
+        eq.bands[0].frequency = (preset == .radio ? 300 : 90) + phone * 360
+        eq.bands[1].gain = presence + phone * 4
         eq.bands[2].gain = air
-        eq.bands[2].bypass = air == 0
+        eq.bands[2].bypass = air == 0 || phone > 0
+        eq.bands[3].frequency = 16000 - phone * 12600
+        eq.bands[3].bypass = phone == 0
+        doublerUnit.wetDryMix = Float(doubler * 45)
+        doublerUnit.bypass = doubler <= 0
+        distortion.wetDryMix = Float(robot * 100)
+        distortion.bypass = robot <= 0
+    }
+
+    /// A pure ring modulator: the other stages of Apple's distortion unit are turned off.
+    private func setUpRobot() {
+        let unit = distortion.audioUnit
+        let params: [(AudioUnitParameterID, Float)] = [
+            (kDistortionParam_DelayMix, 0), (kDistortionParam_DecimationMix, 0), (kDistortionParam_PolynomialMix, 0),
+            (kDistortionParam_RingModFreq1, 55), (kDistortionParam_RingModFreq2, 110),
+            (kDistortionParam_RingModBalance, 50), (kDistortionParam_RingModMix, 100), (kDistortionParam_SoftClipGain, -3),
+        ]
+        for (id, value) in params { AudioUnitSetParameter(unit, id, kAudioUnitScope_Global, 0, value, 0) }
     }
 
     public init() {
@@ -440,6 +477,14 @@ public final class MicEngine {
         air.filterType = .highShelf
         air.frequency = 9000
         air.bypass = true
+        let cut = eq.bands[3]
+        cut.filterType = .lowPass
+        cut.frequency = 16000
+        cut.bypass = true
+        doublerUnit.delayTime = 0.028
+        doublerUnit.feedback = 0
+        doublerUnit.lowPassCutoff = 9000
+        setUpRobot()
         applyPreset()
     }
 
@@ -496,7 +541,7 @@ public final class MicEngine {
         channelCount = max(1, min(4, Int(format.channelCount)))
         // A pitch shifter cannot sit downstream of the live input, so pitch correction takes the same
         // tap-and-replay path as separate mic volumes (about 40 ms more latency).
-        let split = (separateMics && format.channelCount > 1) || correctionStrength > 0
+        let split = (separateMics && format.channelCount > 1) || needsTuner
         let tapBlock = Self.tap(meter, pitch: livePitch, channels: Array(zip(channelMeters, channelPitch)), sampleRate: format.sampleRate, ring: split ? ring : nil, gains: mixGains)
         let mono = AVAudioFormat(standardFormatWithSampleRate: format.sampleRate, channels: 1)!
         if split, splitSource == nil {
@@ -504,13 +549,14 @@ public final class MicEngine {
         }
         let source = split ? splitSource : nil
         let phoneFormat = AVAudioFormat(standardFormatWithSampleRate: PhoneMicReceiver.sampleRate, channels: 1)!
-        if phoneSource == nil { phoneSource = AVAudioSourceNode(format: phoneFormat, renderBlock: Self.render(phones.ring)) }
+        if phoneSource == nil { phoneSource = AVAudioSourceNode(format: phoneFormat, renderBlock: Self.render(phones)) }
         let phoneNode = phoneSource
         if let p = phoneNode, p.engine == nil { engine.attach(p) }
         let useTuner = split
         let eq = self.eq, reverb = self.reverb, engine = self.engine, inMixer = self.inputMixer, attach = !configured
-        let delay = self.delay, limiter = self.limiter, tuner = self.tuner
-        tuner.bypass = correctionStrength <= 0
+        let delay = self.delay, limiter = self.limiter, tuner = self.tuner, distortion = self.distortion, doubler = self.doublerUnit
+        tuner.bypass = !needsTuner
+        let volume = inputVolume
         let stereo = AVAudioFormat(standardFormatWithSampleRate: format.sampleRate, channels: 2)!
         try objc {
             if attach {
@@ -520,6 +566,8 @@ public final class MicEngine {
                 engine.attach(delay)
                 engine.attach(reverb)
                 engine.attach(limiter)
+                engine.attach(distortion)
+                engine.attach(doubler)
             }
             if let source {
                 if source.engine == nil { engine.attach(source) }
@@ -540,14 +588,18 @@ public final class MicEngine {
                 engine.disconnectNodeOutput(tuner)
                 engine.connect(inMixer, to: eq, format: stereo)
             }
-            engine.connect(eq, to: delay, format: stereo)
+            engine.connect(eq, to: distortion, format: stereo)
+            engine.connect(distortion, to: doubler, format: stereo)
+            engine.connect(doubler, to: delay, format: stereo)
             engine.connect(delay, to: reverb, format: stereo)
             engine.connect(reverb, to: limiter, format: stereo)
             engine.connect(limiter, to: mixer, format: stereo)
+            input.volume = volume
             input.removeTap(onBus: 0)
             input.installTap(onBus: 0, bufferSize: 1024, format: nil, block: tapBlock)
         }
         configured = true
+        tunerOn = useTuner
         applyGain()
         try objc { engine.prepare() }
         do {
@@ -563,7 +615,7 @@ public final class MicEngine {
 
     /// A fresh engine that has never opened the Mac's input (an engine keeps its input once touched).
     private func rebuildEngine() {
-        let nodes: [AVAudioNode?] = [inputMixer, eq, tuner, delay, reverb, limiter, splitSource, phoneSource]
+        let nodes: [AVAudioNode?] = [inputMixer, eq, tuner, distortion, doublerUnit, delay, reverb, limiter, splitSource, phoneSource]
         let old = engine
         try? objc {
             old.stop()
@@ -579,27 +631,37 @@ public final class MicEngine {
         let rate = engine.outputNode.outputFormat(forBus: 0).sampleRate
         let stereo = AVAudioFormat(standardFormatWithSampleRate: rate > 0 ? rate : 48000, channels: 2)!
         let phoneFormat = AVAudioFormat(standardFormatWithSampleRate: PhoneMicReceiver.sampleRate, channels: 1)!
-        if phoneSource == nil { phoneSource = AVAudioSourceNode(format: phoneFormat, renderBlock: Self.render(phones.ring)) }
+        if phoneSource == nil { phoneSource = AVAudioSourceNode(format: phoneFormat, renderBlock: Self.render(phones)) }
         guard let ps = phoneSource else { return }
         channelCount = 0
         deviceName = nil
         let engine = self.engine, inMixer = self.inputMixer, eq = self.eq, delay = self.delay, reverb = self.reverb
         let limiter = self.limiter, tuner = self.tuner, attach = !configured
+        let distortion = self.distortion, doubler = self.doublerUnit, useTuner = needsTuner
+        tuner.bypass = !useTuner
         try objc {
             if attach {
-                for n in [inMixer, eq, tuner, delay, reverb, limiter] as [AVAudioNode] { engine.attach(n) }
+                for n in [inMixer, eq, tuner, distortion, doubler, delay, reverb, limiter] as [AVAudioNode] { engine.attach(n) }
             }
             if ps.engine == nil { engine.attach(ps) }
             engine.disconnectNodeOutput(ps)
             engine.connect(ps, to: inMixer, format: phoneFormat)
-            engine.disconnectNodeOutput(tuner)
-            engine.connect(inMixer, to: eq, format: stereo)
-            engine.connect(eq, to: delay, format: stereo)
+            if useTuner {
+                engine.connect(inMixer, to: tuner, format: stereo)
+                engine.connect(tuner, to: eq, format: stereo)
+            } else {
+                engine.disconnectNodeOutput(tuner)
+                engine.connect(inMixer, to: eq, format: stereo)
+            }
+            engine.connect(eq, to: distortion, format: stereo)
+            engine.connect(distortion, to: doubler, format: stereo)
+            engine.connect(doubler, to: delay, format: stereo)
             engine.connect(delay, to: reverb, format: stereo)
             engine.connect(reverb, to: limiter, format: stereo)
             engine.connect(limiter, to: engine.mainMixerNode, format: stereo)
         }
         configured = true
+        tunerOn = useTuner
         applyGain()
         try objc { engine.prepare() }
         try engine.start()
@@ -644,6 +706,15 @@ public final class MicEngine {
                 }
                 ring.write(mixed)
             }
+        }
+    }
+
+    nonisolated static func render(_ phones: PhoneMicReceiver) -> AVAudioSourceNodeRenderBlock {
+        { _, _, frames, list -> OSStatus in
+            let abl = UnsafeMutableAudioBufferListPointer(list)
+            guard let out = abl.first?.mData?.assumingMemoryBound(to: Float.self) else { return noErr }
+            phones.render(into: out, count: Int(frames))
+            return noErr
         }
     }
 

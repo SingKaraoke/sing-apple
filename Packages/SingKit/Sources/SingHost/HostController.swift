@@ -995,6 +995,7 @@ public final class HostController: HostAPI {
             try mic.start()
             micStartedAt = .now
             micError = nil
+            applySourceGains()
         } catch {
             micError = error.localizedDescription
             lastError = "Microphone: \(error.localizedDescription)"
@@ -1046,9 +1047,14 @@ public final class HostController: HostAPI {
         mic.gain = settings.playback.micGain
         mic.reverbMix = settings.playback.micReverb
         mic.preset = MicPreset(rawValue: settings.playback.micPreset) ?? .hall
-        mic.mixGains.values = settings.playback.micChannelGains.map(Float.init)
         mic.separateMics = settings.playback.separateMics
+        applySourceGains()
         mic.correctionStrength = settings.playback.pitchCorrection
+        mic.autoTune = settings.playback.autoTune
+        mic.voicePitch = settings.playback.voicePitch
+        mic.doubler = settings.playback.doubler
+        mic.telephone = settings.playback.telephone
+        mic.robot = settings.playback.robot
         mic.echo = settings.playback.micEcho
         mic.applyPreset()
         if server != nil { syncMicEngine() }
@@ -1091,6 +1097,7 @@ public final class HostController: HostAPI {
         state.recap = recap
         state.joinURL = joinURL
         state.funFacts = funFacts.isEmpty ? nil : funFacts
+        state.micSources = micSources
         return state
     }
 

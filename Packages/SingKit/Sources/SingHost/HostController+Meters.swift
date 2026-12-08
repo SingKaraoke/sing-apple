@@ -11,7 +11,7 @@ extension HostController {
                 try? await Task.sleep(for: .milliseconds(125))
                 guard let self, self.nowPlaying.state == .playing || self.nowPlaying.state == .paused else { return }
                 guard self.mic.isRunning else { continue }
-                await self.server?.broadcast(.meter(.init(levels: self.micLevels)))
+                await self.server?.broadcast(.meter(.init(levels: self.micLevels, sources: self.sourceLevels)))
             }
         }
     }
@@ -28,7 +28,8 @@ extension HostController {
     public func startPhoneMic(pad: PadIdentity) throws -> PhoneMicSession {
         let p = UInt16(port + 2)
         try mic.phones.start(port: p)
-        let key = mic.phones.issueKey(for: pad.padID)
+        let key = mic.phones.issueKey(for: pad.padID, name: pad.name)
+        applySourceGains()
         // The Mac's own mic can stay off: the phones then feed the mic chain alone.
         syncMicEngine()
         guard mic.isRunning || settings.playback.micEnabled else {
@@ -36,17 +37,67 @@ extension HostController {
             throw ErrorBody(code: "mic", message: "The Mac could not start the sound for wireless mics.")
         }
         audit(pad.name, "started using this device as a mic")
+        scheduleBroadcast()
         return PhoneMicSession(port: Int(p), key: key.base64EncodedString())
     }
 
     public func stopPhoneMic(pad: PadIdentity) {
         mic.phones.revoke(pad.padID)
         syncMicEngine()
+        scheduleBroadcast()
     }
 
-    var phonePitch: Float? { mic.phones.activeDevices.isEmpty ? nil : mic.phones.pitch.midi }
+    var phonePitch: Float? { mic.phones.midi }
 
-    public var micLevels: [Float] { mic.isRunning ? mic.channelLevels + (mic.phones.activeDevices.isEmpty ? [] : [mic.phones.meter.value]) : [] }
+    public var micLevels: [Float] { mic.isRunning ? mic.channelLevels + (mic.phones.activeDevices.isEmpty ? [] : [mic.phones.level]) : [] }
+
+    /// Mac inputs one by one only when they are mixed separately; otherwise the Mac's mic is one source.
+    private var separateInputs: Bool { settings.playback.separateMics && mic.channelCount > 1 }
+
+    func sourceGain(_ id: String) -> Double {
+        settings.playback.mutedMicSources.contains(id) ? 0 : volume(of: id)
+    }
+
+    func volume(of id: String) -> Double {
+        if let g = settings.playback.micSourceGains[id] { return g }
+        if id.hasPrefix("input-"), let c = Int(id.dropFirst(6)), settings.playback.micChannelGains.indices.contains(c) { return settings.playback.micChannelGains[c] }
+        return 1
+    }
+
+    func applySourceGains() {
+        let channels = max(1, mic.channelCount)
+        mic.mixGains.values = (0..<4).map { c in Float(sourceGain(separateInputs ? "input-\(min(c, channels - 1))" : "input-0")) }
+        mic.inputVolume = Float(sourceGain("input-0"))
+        var phones: [String: Float] = [:]
+        for d in mic.phones.devices { phones[d.padID] = Float(sourceGain("phone-\(d.padID)")) }
+        mic.phones.setGains(phones)
+    }
+
+    public var micSources: [MicSource] {
+        var out: [MicSource] = []
+        let p = settings.playback
+        func source(_ id: String, _ name: String, _ kind: String, _ pad: String? = nil) -> MicSource {
+            MicSource(id: id, name: name, kind: kind, padID: pad, gain: volume(of: id), muted: p.mutedMicSources.contains(id))
+        }
+        if p.micEnabled, mic.isRunning, mic.usesMacMic {
+            if separateInputs {
+                for c in 0..<mic.channelCount { out.append(source("input-\(c)", "Mic \(c + 1)", "input")) }
+            } else {
+                out.append(source("input-0", mic.deviceName ?? "Mac mic", "input"))
+            }
+        }
+        for d in mic.phones.devices { out.append(source("phone-\(d.padID)", d.name, "phone", d.padID)) }
+        return out
+    }
+
+    var sourceLevels: [String: Float] {
+        var out: [String: Float] = [:]
+        if mic.isRunning, mic.usesMacMic {
+            if separateInputs { for (c, l) in mic.channelLevels.enumerated() { out["input-\(c)"] = l } } else { out["input-0"] = mic.level }
+        }
+        for d in mic.phones.activeDevices { out["phone-\(d.padID)"] = d.meter.value }
+        return out
+    }
 
     /// With one mic per singer, each singer is scored on their own input channel.
     func micScores(_ entry: QueueEntry) -> [RankedName]? {
@@ -61,12 +112,21 @@ extension HostController {
     }
 
     /// Nudges the voice toward the guide note; strength 1 snaps fully, small values only tidy up.
+    /// Auto-tune snaps fully to the guide note, or to the nearest semitone where there is no guide.
     func correctPitch(target: Float?) {
-        guard settings.playback.pitchCorrection > 0 else { return }
-        guard let t = target, let sung = mic.livePitch.midi else { mic.correctionCents = 0; return }
+        let p = settings.playback
+        guard p.pitchCorrection > 0 || p.autoTune > 0 else { return }
+        guard let sung = mic.livePitch.midi ?? phonePitch else { mic.correctionCents = 0; return }
+        if p.autoTune > 0 {
+            let toGuide = target.map { $0 - PitchTrack.foldOctave(sung, toward: $0) }
+            let off = toGuide.flatMap { abs($0) < 3 ? $0 : nil } ?? (sung.rounded() - sung)
+            mic.correctionCents = Float(off) * 100 * Float(max(p.autoTune, p.pitchCorrection))
+            return
+        }
+        guard let t = target else { mic.correctionCents = 0; return }
         let folded = PitchTrack.foldOctave(sung, toward: t)
         let off = t - folded
-        mic.correctionCents = abs(off) < 1.5 ? Float(off) * 100 * Float(settings.playback.pitchCorrection) : 0
+        mic.correctionCents = abs(off) < 1.5 ? Float(off) * 100 * Float(p.pitchCorrection) : 0
     }
 }
 #endif

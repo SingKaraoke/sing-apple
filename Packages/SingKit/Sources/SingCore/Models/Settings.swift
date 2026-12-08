@@ -154,6 +154,19 @@ public struct PlaybackSettings: Codable, Sendable, Hashable {
     /// A short jingle when the results come up (and when Sing! opens), then soft music under the results.
     public var resultsMusic = true
     public var resultsMusicVolume: Double = 0.6
+    /// Volume of each mic source by `MicSource.id`; 1 when missing.
+    public var micSourceGains: [String: Double] = [:]
+    public var mutedMicSources: [String] = []
+    /// Hard, fast pitch correction to the guide (or the nearest note), 0 is off.
+    public var autoTune: Double = 0
+    /// Shifts the voice up or down, in semitones.
+    public var voicePitch: Double = 0
+    /// A second, slightly late copy of the voice, 0 is off.
+    public var doubler: Double = 0
+    /// Narrows the voice to a phone line, 0 is off.
+    public var telephone: Double = 0
+    /// Ring-modulated robot voice, 0 is off.
+    public var robot: Double = 0
 
     public init() {}
 
@@ -181,6 +194,13 @@ public struct PlaybackSettings: Codable, Sendable, Hashable {
         micChannelGains = v(.micChannelGains, d.micChannelGains)
         micSlots = v(.micSlots, d.micSlots)
         pitchCorrection = v(.pitchCorrection, d.pitchCorrection)
+        micSourceGains = v(.micSourceGains, d.micSourceGains)
+        mutedMicSources = v(.mutedMicSources, d.mutedMicSources)
+        autoTune = v(.autoTune, d.autoTune)
+        voicePitch = v(.voicePitch, d.voicePitch)
+        doubler = v(.doubler, d.doubler)
+        telephone = v(.telephone, d.telephone)
+        robot = v(.robot, d.robot)
         crossfadeSeconds = v(.crossfadeSeconds, d.crossfadeSeconds)
         recordPerformances = v(.recordPerformances, d.recordPerformances)
         keepRecordingsDays = v(.keepRecordingsDays, d.keepRecordingsDays)

@@ -7,14 +7,25 @@ import Network
 /// prefixed with an 8-byte key handed out over HTTP and a 4-byte sequence number.
 final class PhoneMicReceiver: @unchecked Sendable {
     static let sampleRate = 24000.0
+
+    /// One streaming device, with its own buffer so two phones never interleave.
+    final class Device: @unchecked Sendable {
+        let padID: String
+        let name: String
+        /// 20 ms of cushion against Wi-Fi jitter, never more than 50 ms behind.
+        let ring = MonoRing(cushion: 480, ceiling: 1200)
+        let pitch = LivePitch()
+        let meter = LevelMeter()
+        var lastPacket = Date.distantPast
+        init(padID: String, name: String) { self.padID = padID; self.name = name }
+    }
+
     private let lock = NSLock()
     private var listener: NWListener?
-    private var keys: [Data: String] = [:]
-    private var lastPacket: [Data: Date] = [:]
-    /// 20 ms of cushion against Wi-Fi jitter, never more than 50 ms behind.
-    let ring = MonoRing(cushion: 480, ceiling: 1200)
-    let pitch = LivePitch()
-    let meter = LevelMeter()
+    private var keys: [Data: Device] = [:]
+    /// Volume of each device by pad id, 0 is muted.
+    private var gains: [String: Float] = [:]
+    private let scratch = UnsafeMutablePointer<Float>.allocate(capacity: 8192)
     private(set) var port: UInt16 = 0
 
     func start(port: UInt16) throws {
@@ -35,24 +46,46 @@ final class PhoneMicReceiver: @unchecked Sendable {
     }
 
     /// A new key for one device; it stops working when the device asks again or the Mac restarts.
-    func issueKey(for padID: String) -> Data {
+    func issueKey(for padID: String, name: String) -> Data {
         var bytes = [UInt8](repeating: 0, count: 8)
         _ = SecRandomCopyBytes(kSecRandomDefault, 8, &bytes)
         let key = Data(bytes)
         lock.withLock {
-            keys = keys.filter { $0.value != padID }
-            keys[key] = padID
+            keys = keys.filter { $0.value.padID != padID }
+            keys[key] = Device(padID: padID, name: name)
         }
         return key
     }
 
-    func revoke(_ padID: String) { lock.withLock { keys = keys.filter { $0.value != padID } } }
+    func revoke(_ padID: String) { lock.withLock { keys = keys.filter { $0.value.padID != padID } } }
+
+    func setGains(_ g: [String: Float]) { lock.withLock { gains = g } }
 
     /// Devices that were handed a key and have not stopped yet.
     var hasDevices: Bool { lock.withLock { !keys.isEmpty } }
 
-    var activeDevices: [String] {
-        lock.withLock { keys.filter { (lastPacket[$0.key] ?? .distantPast) > Date.now.addingTimeInterval(-1) }.map(\.value) }
+    var devices: [Device] { lock.withLock { keys.values.sorted { $0.name < $1.name } } }
+
+    var activeDevices: [Device] {
+        let since = Date.now.addingTimeInterval(-1)
+        return lock.withLock { keys.values.filter { $0.lastPacket > since } }
+    }
+
+    /// The pitch of the loudest device that is streaming.
+    var midi: Float? { activeDevices.max { $0.meter.value < $1.meter.value }?.pitch.midi }
+    var level: Float { activeDevices.map(\.meter.value).max() ?? 0 }
+
+    /// Sums every device at its own volume, for the mic chain's source node.
+    func render(into out: UnsafeMutablePointer<Float>, count: Int) {
+        for i in 0..<count { out[i] = 0 }
+        let (list, g) = lock.withLock { (Array(keys.values), gains) }
+        let n = min(count, 8192)
+        for d in list {
+            d.ring.read(into: scratch, count: n)
+            let k = g[d.padID] ?? 1
+            guard k > 0 else { continue }
+            for i in 0..<n { out[i] += scratch[i] * k }
+        }
     }
 
     private func receive(_ c: NWConnection) {
@@ -64,9 +97,9 @@ final class PhoneMicReceiver: @unchecked Sendable {
     }
 
     private func handle(_ packet: Data) {
-        let key = packet.prefix(8)
-        guard lock.withLock({ keys[Data(key)] != nil }) else { return }
-        lock.withLock { lastPacket[Data(key)] = .now }
+        let key = Data(packet.prefix(8))
+        guard let device = lock.withLock({ keys[key] }) else { return }
+        device.lastPacket = .now
         let pcm = packet.dropFirst(12)
         let count = pcm.count / 2
         var floats = [Float](repeating: 0, count: count)
@@ -76,9 +109,9 @@ final class PhoneMicReceiver: @unchecked Sendable {
         }
         var peak: Float = 0
         for x in floats { peak = max(peak, abs(x)) }
-        meter.value = peak
-        floats.withUnsafeBufferPointer { pitch.process($0.baseAddress!, count: count, sampleRate: Self.sampleRate) }
-        ring.write(floats)
+        device.meter.value = peak
+        floats.withUnsafeBufferPointer { device.pitch.process($0.baseAddress!, count: count, sampleRate: Self.sampleRate) }
+        device.ring.write(floats)
     }
 }
 #endif
