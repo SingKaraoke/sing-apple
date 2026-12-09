@@ -100,6 +100,7 @@ struct QuizRoot: View {
     @Environment(PadModel.self) private var model
     @State private var homeAfterGame: String?
     @State private var pickingSinger = false
+    @State private var showingSettings = false
 
     var body: some View {
         NavigationStack {
@@ -115,12 +116,21 @@ struct QuizRoot: View {
             .toolbar {
                 ToolbarItem(placement: .topBarLeading) { ModeMenu() }
                 ToolbarItem(placement: .topBarTrailing) {
+                    Button { showingSettings = true } label: { Label("Réglages", systemImage: "gearshape") }
+                }
+                ToolbarItem(placement: .topBarTrailing) {
                     Button { pickingSinger = true } label: {
                         if let s = model.currentSinger { SingerChip(s) } else { Label("Qui joue ?", systemImage: "person.crop.circle.badge.plus") }
                     }
                 }
             }
             .sheet(isPresented: $pickingSinger) { SingerPicker() }
+            .sheet(isPresented: $showingSettings) {
+                NavigationStack {
+                    PadSettingsView()
+                        .toolbar { ToolbarItem(placement: .confirmationAction) { Button("OK") { showingSettings = false } } }
+                }
+            }
         }
         .animation(.spring(response: 0.5, dampingFraction: 0.85), value: model.state.quiz?.phase)
     }
@@ -202,6 +212,10 @@ struct QuizHome: View {
                     .buttonStyle(.glassProminent)
                     .tint(QuizLook.gold)
                     .disabled(!canStart)
+                    if model.canControlLive, !canStart {
+                        Text(format == .duel ? "Choisissez deux joueurs pour le duel." : "Choisissez au moins un joueur à gauche.")
+                            .font(.callout.bold()).foregroundStyle(QuizLook.gold)
+                    }
                     if !model.canControlLive {
                         Text("Seul un hôte peut lancer une partie.").font(.caption).opacity(0.7)
                     }
@@ -210,6 +224,9 @@ struct QuizHome: View {
                 .padding(.vertical, 12)
             }
             .frame(width: 360)
+        }
+        .onChange(of: model.currentSingerID) { _, me in
+            if let me, picked.isEmpty { picked = [me] }
         }
         .task {
             if let me = model.currentSingerID, picked.isEmpty { picked = [me] }
@@ -477,6 +494,12 @@ struct QuizFinaleButtons: View {
 
 /// Big slots: the live transcript fills them, a tap edits one with the keyboard.
 struct QuizAnswerPane: View {
+    /// In the party game the shared state hides every answer; this iPad gets its own player's words privately.
+    private var mine: [String] {
+        if q.format == .ensemble, q.verdicts == nil { return model.quizTranscripts[playerID]?.words ?? [] }
+        return q.guesses[playerID]?.words ?? []
+    }
+
     var q: QuizState
     var playerID: String
     @Environment(PadModel.self) private var model
@@ -486,7 +509,7 @@ struct QuizAnswerPane: View {
 
     var body: some View {
         let g = q.guesses[playerID]
-        let words = g?.words ?? []
+        let words = mine
         let open = q.phase.answering && g?.locked != true
         VStack(spacing: 26) {
             if let last = q.lines?.last {
@@ -565,7 +588,7 @@ struct QuizAnswerPane: View {
         model.send(.quizEditWord(.init(index: i, text: text.trimmingCharacters(in: .whitespaces), playerID: playerID)))
         if advance, i + 1 < count {
             editing = i + 1
-            let words = q.guesses[playerID]?.words ?? []
+            let words = mine
             text = words.indices.contains(i + 1) ? words[i + 1] : ""
         } else {
             editing = nil
@@ -586,13 +609,17 @@ struct QuizAnswerPane: View {
                     }
                     .frame(width: 120, height: 10)
                     Text(q.listening[playerID] == true ? "J'écoute…" : "Chantez la suite !").font(.headline)
-                    if let t = model.quizTranscripts[playerID], !t.words.isEmpty {
-                        Text("« \(t.words.joined(separator: " ")) »").italic().opacity(0.75).lineLimit(1)
+                    let heard = model.quizTranscripts[playerID]?.words.filter { !$0.isEmpty } ?? []
+                    if !heard.isEmpty {
+                        Text("« \(heard.joined(separator: " ")) »").italic().opacity(0.75).lineLimit(1)
                     }
                 }
             }
             .padding(.horizontal, 20).padding(.vertical, 12)
             .glassEffect(.regular, in: .capsule)
+            if editing == nil {
+                Text("Un mot mal compris ? Touchez sa case pour le corriger, puis « Je valide ».").font(.callout).opacity(0.7)
+            }
         }
     }
 }
@@ -891,16 +918,20 @@ struct QuizPostGame: View {
                     .padding(12)
                     .glassEffect(.regular, in: RoundedRectangle(cornerRadius: 20))
                 }
-                HStack {
-                    Button("Nouvelle partie", action: newGame).buttonStyle(.glassProminent).tint(QuizLook.gold)
+                HStack(spacing: 12) {
+                    Button(action: newGame) { Label("Nouvelle partie", systemImage: "arrow.clockwise").font(.title3.bold()).padding(.vertical, 6) }
+                        .buttonStyle(.glassProminent).tint(QuizLook.gold)
                     if q.challengeAvailable == true, model.canControlLive {
-                        Button("Défier le tenant du titre") { model.send(.quizControl(.next)) }.buttonStyle(.glass)
+                        Button { model.send(.quizControl(.next)) } label: { Label("Défier le tenant du titre", systemImage: "crown.fill").font(.title3).padding(.vertical, 6) }.buttonStyle(.glass)
+                    }
+                    if model.canControlLive {
+                        Button { model.send(.setMode(.karaoke)) } label: { Label("Revenir au karaoké", systemImage: "music.mic").font(.title3).padding(.vertical, 6) }.buttonStyle(.glass)
                     }
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             VStack(alignment: .leading, spacing: 12) {
-                Text("En chiffres").font(.headline)
+                Text("Toutes vos parties").font(.headline)
                 if let s = stats {
                     tile("\(Int((s.wordAccuracy * 100).rounded())) %", "de mots justes", 0)
                     tile("\(Int((s.roundAccuracy * 100).rounded())) %", "de manches réussies", 1)
