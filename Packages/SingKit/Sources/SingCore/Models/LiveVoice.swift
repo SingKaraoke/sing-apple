@@ -25,7 +25,7 @@ public struct LiveVoice: Sendable, Hashable, Identifiable {
 public enum SingerColors {
     static let pool: [String] = {
         var out: [String] = []
-        for h in VoicePalette.hex + Singer.palette where !out.contains(h.uppercased()) { out.append(h.uppercased()) }
+        for h in VoicePalette.hex + Singer.palette + ["#3DDBB0", "#FF4D4D"] where !out.contains(h.uppercased()) && !isPinkOrBlue(h) { out.append(h.uppercased()) }
         return out
     }()
 
