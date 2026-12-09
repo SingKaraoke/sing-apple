@@ -18,8 +18,13 @@ draws it from `PerformanceResult.endedAt` (milliseconds on the Mac's clock), the
 | 4.5   | detail categories, 0.15 s apart                                        |
 | 5.4 / 5.8 / 6.2 | badges / leaderboard / share QR                              |
 
-Tier from the grade: S = legend (gold rays, fireworks every 0.55 s, gold rain, crown), A = fireworks (every 0.95 s),
-B or no score = bright (rays, confetti), C and D = gentle (bubbles, floating notes, no confetti).
+Tier from the grade: S = legend (gold rays and glow, 6 firework shells, gold rain), A = fireworks (3 shells),
+B or no score = bright (rays, confetti cannons), C and D = gentle (burst only).
+
+The show is busy only while the score arrives. Sparks, glitter and flares are gone by t ≈ 4.5, rays fade out between
+5.25 and 6.75, the last firework shell is out by about 9 s and the confetti (fired once from the bottom corners on the
+burst) falls out by 9 s. Afterwards only a still glow stays behind the score. Sparks, glitter and firework shells are
+spheres in 3D, projected with a camera at 1400·scale: nearer particles are bigger and brighter.
 
 Randomness must match across platforms: `seed` = FNV-1a 32-bit of the UTF-8 entry id; `rnd(i, k)` =
 lowbias32(seed + i·0x9E3779B9 + k·0x85EBCA6B) / 2³², all in wrapping 32-bit unsigned arithmetic, where

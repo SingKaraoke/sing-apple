@@ -85,7 +85,7 @@ struct ShowRandom {
     }
 }
 
-/// Light, particles and flying objects behind the score.
+/// Light, 3D sparks, flares and fireworks behind the score. The show is busy only while the score arrives, then settles to a still glow.
 public struct ScoreShowEffects: View {
     var start: Date
     var clockOffset: TimeInterval
@@ -133,37 +133,65 @@ private struct ShowPainter {
     var s: CGFloat
     var c: CGPoint
 
+    var S: Double { Double(s) }
     var diag: Double { Double(hypot(size.width, size.height)) }
+    /// Camera distance for the 3D bursts: closer particles are bigger, brighter and faster.
+    var focal: Double { 1400 * S }
     func color(_ i: Int) -> Color { colors[abs(i) % colors.count] }
 
     func paint(_ ctx: inout GraphicsContext) {
         vignette(&ctx)
         var glow = ctx
         glow.blendMode = .plusLighter
+        halo(&glow)
         beams(&glow)
         if t < ScoreShow.burst + 0.2 { converge(&glow); core(&glow) }
         rays(&glow)
         shockwaves(&glow, at: ScoreShow.burst, count: 3, color: .white)
-        sparks(&glow, at: ScoreShow.burst, count: 150, id: 1, speed: 1500)
+        sparks(&glow, at: ScoreShow.burst, count: tier == .gentle ? 160 : 260, id: 1, speed: 1500)
+        glitter(&glow)
+        flare(&glow, at: ScoreShow.burst, strength: 1)
         if t >= ScoreShow.stamp {
+            flare(&glow, at: ScoreShow.stamp, strength: 0.55)
             shockwaves(&glow, at: ScoreShow.stamp, count: 2, color: tier == .legend ? ScoreShow.gold : color(0))
-            sparks(&glow, at: ScoreShow.stamp, count: tier.rawValue >= ScoreShow.Tier.fireworks.rawValue ? 90 : 50, id: 2, speed: 1000)
+            sparks(&glow, at: ScoreShow.stamp, count: tier.rawValue >= ScoreShow.Tier.fireworks.rawValue ? 140 : 70, id: 2, speed: 1000)
         }
-        if tier.rawValue >= ScoreShow.Tier.fireworks.rawValue { fireworks(&glow) }
+        fireworks(&glow)
         if tier == .legend { goldRain(&glow) }
-        if tier == .gentle { bubbles(&glow) }
-        objects(&ctx)
-        if confetti, tier != .gentle { confettiFall(&ctx) }
+        if confetti, tier != .gentle { confettiCannons(&ctx) }
         flash(&ctx)
     }
 
+    private func kick(_ at: Double) -> Double {
+        let x = t - at
+        return x > 0 ? exp(-x * 7) : 0
+    }
+
+    /// 0 to 1, fading the busy effects out once the score has settled so the screen stays calm.
+    private var settle: Double { max(0, 1 - (t - (ScoreShow.stamp + 1.5)) / 1.5) }
+
+    private func project(_ x: Double, _ y: Double, _ z: Double) -> (CGPoint, Double) {
+        let k = focal / max(focal * 0.25, focal + z)
+        return (CGPoint(x: Double(c.x) + x * k, y: Double(c.y) + y * k), k)
+    }
+
     private func vignette(_ ctx: inout GraphicsContext) {
-        let dim = min(1, t / 1.2) * (t < ScoreShow.burst ? 0.62 : 0.62 - 0.22 * min(1, (t - ScoreShow.burst) / 2))
+        let target = t < ScoreShow.burst ? 0.66 : 0.66 - 0.2 * min(1, (t - ScoreShow.burst) / 2.5)
+        let dim = min(1, t / 1.2) * target
         guard dim > 0 else { return }
-        let rect = CGRect(origin: .zero, size: size)
-        ctx.fill(Path(rect), with: .radialGradient(
-            Gradient(colors: [.black.opacity(dim * 0.35), .black.opacity(dim)]),
+        ctx.fill(Path(CGRect(origin: .zero, size: size)), with: .radialGradient(
+            Gradient(colors: [.black.opacity(dim * 0.3), .black.opacity(dim)]),
             center: c, startRadius: 0, endRadius: diag * 0.6))
+    }
+
+    /// A still, soft glow behind the score: the only light left once the show is over.
+    private func halo(_ ctx: inout GraphicsContext) {
+        guard t > ScoreShow.burst else { return }
+        let a = 0.22 * min(1, (t - ScoreShow.burst) / 0.8)
+        let col = tier == .legend ? ScoreShow.gold : color(0)
+        let r = 420 * S
+        ctx.fill(Path(ellipseIn: CGRect(x: Double(c.x) - r, y: Double(c.y) - r, width: r * 2, height: r * 2)),
+                 with: .radialGradient(Gradient(colors: [col.opacity(a), col.opacity(a * 0.35), .clear]), center: c, startRadius: 0, endRadius: r))
     }
 
     /// Four spotlights sweep in from the corners during the build, flashing on each push of the jingle.
@@ -176,61 +204,115 @@ private struct ShowPainter {
         for (i, o) in origins.enumerated() {
             let sweep = (1 - ScoreShow.easeOut(t / ScoreShow.burst)) * (i % 2 == 0 ? 1 : -1) * 0.5
             let toward = atan2(Double(c.y - o.y), Double(c.x - o.x)) + sweep
-            let len = diag
-            let width = 0.09 + 0.02 * sin(t * 3 + Double(i))
-            var p = Path()
-            p.move(to: o)
-            p.addLine(to: CGPoint(x: o.x + cos(toward - width) * len, y: o.y + sin(toward - width) * len))
-            p.addLine(to: CGPoint(x: o.x + cos(toward + width) * len, y: o.y + sin(toward + width) * len))
-            p.closeSubpath()
-            let a = 0.16 * fadeIn * fadeOut * pulse
-            ctx.fill(p, with: .radialGradient(Gradient(colors: [color(i).opacity(a), color(i).opacity(a * 0.4), .clear]), center: o, startRadius: 0, endRadius: len * 0.9))
+            for (layer, width) in [(0, 0.11), (1, 0.035)] {
+                var p = Path()
+                p.move(to: o)
+                p.addLine(to: CGPoint(x: Double(o.x) + cos(toward - width) * diag, y: Double(o.y) + sin(toward - width) * diag))
+                p.addLine(to: CGPoint(x: Double(o.x) + cos(toward + width) * diag, y: Double(o.y) + sin(toward + width) * diag))
+                p.closeSubpath()
+                let a = (layer == 0 ? 0.12 : 0.22) * fadeIn * fadeOut * pulse
+                let col = layer == 0 ? color(i) : .white
+                ctx.fill(p, with: .radialGradient(Gradient(colors: [col.opacity(a), col.opacity(a * 0.35), .clear]), center: o, startRadius: 0, endRadius: diag * 0.9))
+            }
+            for k in 0..<14 {
+                let along = (rnd(i * 20 + k, 81) + t * 0.08).truncatingRemainder(dividingBy: 1) * diag * 0.7
+                let off = (rnd(i * 20 + k, 82) - 0.5) * 0.16
+                let pt = CGPoint(x: Double(o.x) + cos(toward + off) * along, y: Double(o.y) + sin(toward + off) * along)
+                let r = (1 + 1.6 * rnd(i * 20 + k, 83)) * S
+                ctx.fill(Path(ellipseIn: CGRect(x: Double(pt.x) - r, y: Double(pt.y) - r, width: r * 2, height: r * 2)), with: .color(.white.opacity(0.5 * fadeIn * fadeOut)))
+            }
         }
     }
 
-    /// Specks of light spiral into the centre, faster as the burst nears.
+    /// Specks of light spiral into the centre with short trails, faster as the burst nears.
     private func converge(_ ctx: inout GraphicsContext) {
-        for i in 0..<110 {
+        for i in 0..<140 {
             let delay = rnd(i, 1) * 0.6
-            let p = pow(max(0, min(1, (t - delay) / (ScoreShow.burst - delay))), 2.2)
-            guard t > delay, p < 1 else { continue }
-            let r0 = diag * (0.35 + 0.3 * rnd(i, 2))
-            let a = rnd(i, 3) * .pi * 2 + p * (2.4 + rnd(i, 4))
-            let r = r0 * (1 - p)
-            let pt = CGPoint(x: c.x + cos(a) * r, y: c.y + sin(a) * r * 0.8)
-            let rad = (2 + 3 * rnd(i, 5)) * Double(s) * (0.6 + p)
+            guard t > delay else { continue }
+            func at(_ time: Double) -> (CGPoint, Double) {
+                let p = pow(max(0, min(1, (time - delay) / (ScoreShow.burst - delay))), 2.2)
+                let r = diag * (0.35 + 0.3 * rnd(i, 2)) * (1 - p)
+                let a = rnd(i, 3) * .pi * 2 + p * (2.4 + rnd(i, 4))
+                return (CGPoint(x: Double(c.x) + cos(a) * r, y: Double(c.y) + sin(a) * r * 0.8), p)
+            }
+            let (head, p) = at(t)
+            guard p < 1 else { continue }
+            let (tail, _) = at(t - 0.08)
+            let w = (1.2 + 2.2 * rnd(i, 5)) * S * (0.6 + p)
+            var line = Path()
+            line.move(to: tail)
+            line.addLine(to: head)
             let col = color(i)
-            ctx.fill(Path(ellipseIn: CGRect(x: pt.x - rad * 3, y: pt.y - rad * 3, width: rad * 6, height: rad * 6)),
-                     with: .radialGradient(Gradient(colors: [col.opacity(0.5 * p + 0.2), .clear]), center: pt, startRadius: 0, endRadius: rad * 3))
-            ctx.fill(Path(ellipseIn: CGRect(x: pt.x - rad, y: pt.y - rad, width: rad * 2, height: rad * 2)), with: .color(.white.opacity(0.9)))
+            ctx.stroke(line, with: .color(col.opacity(0.35 * (0.3 + p))), style: StrokeStyle(lineWidth: w * 4, lineCap: .round))
+            ctx.stroke(line, with: .linearGradient(Gradient(colors: [.clear, .white.opacity(0.95)]), startPoint: tail, endPoint: head), style: StrokeStyle(lineWidth: w, lineCap: .round))
         }
     }
 
     private func core(_ ctx: inout GraphicsContext) {
         let g = ScoreShow.easeOut(t / ScoreShow.burst)
-        let r = (30 + 140 * g + 40 * kick(ScoreShow.push1) + 60 * kick(ScoreShow.push2)) * Double(s)
-        let a = t < ScoreShow.burst ? 0.25 + 0.5 * g : max(0, 0.75 - (t - ScoreShow.burst) * 4)
-        ctx.fill(Path(ellipseIn: CGRect(x: c.x - r, y: c.y - r, width: r * 2, height: r * 2)),
+        let r = (30 + 160 * g + 40 * kick(ScoreShow.push1) + 70 * kick(ScoreShow.push2)) * S
+        let a = t < ScoreShow.burst ? 0.25 + 0.55 * g : max(0, 0.8 - (t - ScoreShow.burst) * 4)
+        ctx.fill(Path(ellipseIn: CGRect(x: Double(c.x) - r, y: Double(c.y) - r, width: r * 2, height: r * 2)),
                  with: .radialGradient(Gradient(colors: [.white.opacity(a), color(0).opacity(a * 0.6), .clear]), center: c, startRadius: 0, endRadius: r))
+        let spin = t * 1.4
+        for k in 0..<2 {
+            let ang = spin + Double(k) * .pi / 2
+            let len = r * (1.6 + 0.6 * g)
+            var p = Path()
+            p.move(to: CGPoint(x: Double(c.x) - cos(ang) * len, y: Double(c.y) - sin(ang) * len))
+            p.addLine(to: CGPoint(x: Double(c.x) + cos(ang) * len, y: Double(c.y) + sin(ang) * len))
+            ctx.stroke(p, with: .color(.white.opacity(a * 0.5)), lineWidth: 2 * S)
+        }
     }
 
-    /// Slow rays turning behind the score once it lands; more of them the better the grade.
+    /// The anamorphic streak and star of a camera lens catching the burst.
+    private func flare(_ ctx: inout GraphicsContext, at start: Double, strength: Double) {
+        let x = t - start
+        guard x > 0, x < 1.2 else { return }
+        let a = strength * exp(-x * 3.2)
+        let w = diag * (0.35 + 0.5 * ScoreShow.easeOut(x / 0.3)) * strength
+        let h = 7 * S * (1 - x / 1.2) + 1
+        let rect = CGRect(x: Double(c.x) - w, y: Double(c.y) - h / 2, width: w * 2, height: h)
+        ctx.fill(Path(ellipseIn: rect), with: .linearGradient(Gradient(colors: [.clear, color(0).opacity(a * 0.6), .white.opacity(a), color(0).opacity(a * 0.6), .clear]),
+                                                              startPoint: CGPoint(x: rect.minX, y: c.y), endPoint: CGPoint(x: rect.maxX, y: c.y)))
+        star(&ctx, at: c, radius: 160 * S * strength * (1 + x), alpha: a, color: .white)
+        for k in 1...3 {
+            let f = Double(k) * 0.45
+            let pt = CGPoint(x: Double(c.x) + (Double(size.width) / 2 - Double(c.x)) * f * 2, y: Double(c.y) + (Double(size.height) / 2 - Double(c.y)) * f * 2 + Double(k) * 30 * S)
+            let r = (24 + 30 * Double(k)) * S
+            ctx.fill(Path(ellipseIn: CGRect(x: Double(pt.x) - r, y: Double(pt.y) - r, width: r * 2, height: r * 2)),
+                     with: .radialGradient(Gradient(colors: [color(k).opacity(a * 0.18), color(k).opacity(a * 0.08), .clear]), center: pt, startRadius: r * 0.6, endRadius: r))
+        }
+    }
+
+    private func star(_ ctx: inout GraphicsContext, at pt: CGPoint, radius r: Double, alpha a: Double, color col: Color) {
+        guard r > 0.5, a > 0.01 else { return }
+        for horizontal in [true, false] {
+            let len = horizontal ? r : r * 0.7
+            let th = max(1, r * 0.035)
+            let rect = horizontal ? CGRect(x: Double(pt.x) - len, y: Double(pt.y) - th, width: len * 2, height: th * 2)
+                                  : CGRect(x: Double(pt.x) - th, y: Double(pt.y) - len, width: th * 2, height: len * 2)
+            ctx.fill(Path(ellipseIn: rect), with: .radialGradient(Gradient(colors: [col.opacity(a), .clear]), center: pt, startRadius: 0, endRadius: len))
+        }
+    }
+
+    /// Slow rays behind the score while it lands; they fade away once it has settled.
     private func rays(_ ctx: inout GraphicsContext) {
-        guard t > ScoreShow.burst else { return }
-        let count = [0, 8, 12, 16][tier.rawValue]
+        guard t > ScoreShow.burst, settle > 0 else { return }
+        let count = [0, 10, 14, 18][tier.rawValue]
         guard count > 0 else { return }
-        let a = min(1, (t - ScoreShow.burst) / 1.2) * (tier == .legend ? 0.2 : 0.12)
+        let a = min(1, (t - ScoreShow.burst) / 1.2) * settle * (tier == .legend ? 0.2 : 0.12)
         let len = diag * 0.75
         for i in 0..<count {
             let ang = Double(i) / Double(count) * .pi * 2 + t * 0.12
-            let w = .pi / Double(count) * 0.45
+            let w = .pi / Double(count) * (0.25 + 0.3 * rnd(i, 91))
             var p = Path()
             p.move(to: c)
-            p.addLine(to: CGPoint(x: c.x + cos(ang - w) * len, y: c.y + sin(ang - w) * len))
-            p.addLine(to: CGPoint(x: c.x + cos(ang + w) * len, y: c.y + sin(ang + w) * len))
+            p.addLine(to: CGPoint(x: Double(c.x) + cos(ang - w) * len, y: Double(c.y) + sin(ang - w) * len))
+            p.addLine(to: CGPoint(x: Double(c.x) + cos(ang + w) * len, y: Double(c.y) + sin(ang + w) * len))
             p.closeSubpath()
             let col = tier == .legend ? ScoreShow.gold : color(i)
-            ctx.fill(p, with: .radialGradient(Gradient(colors: [col.opacity(a), .clear]), center: c, startRadius: 60 * Double(s), endRadius: len))
+            ctx.fill(p, with: .radialGradient(Gradient(colors: [col.opacity(a), .clear]), center: c, startRadius: 60 * S, endRadius: len))
         }
     }
 
@@ -240,163 +322,182 @@ private struct ShowPainter {
             guard x > 0, x < 1.4 else { continue }
             let r = ScoreShow.easeOut(x / 1.4) * diag * 0.55
             let a = (1 - x / 1.4) * 0.8
-            ctx.stroke(Path(ellipseIn: CGRect(x: c.x - r, y: c.y - r, width: r * 2, height: r * 2)), with: .color(col.opacity(a)), lineWidth: (14 - Double(k) * 4) * Double(s) * (1 - x / 1.4) + 1)
+            let rect = CGRect(x: Double(c.x) - r, y: Double(c.y) - r * 0.92, width: r * 2, height: r * 1.84)
+            let w = (16 - Double(k) * 4) * S * (1 - x / 1.4) + 1
+            ctx.stroke(Path(ellipseIn: rect), with: .color(col.opacity(a * 0.35)), lineWidth: w * 3)
+            ctx.stroke(Path(ellipseIn: rect), with: .color(col.opacity(a)), lineWidth: w)
         }
     }
 
-    /// Glowing streaks thrown out from the centre, slowed by drag and pulled down a little.
+    /// A sphere of glowing streaks thrown out in 3D from the score, slowed by drag and pulled down by gravity.
     private func sparks(_ ctx: inout GraphicsContext, at start: Double, count: Int, id: Int, speed: Double) {
         let x = t - start
-        guard x > 0, x < 2.8 else { return }
+        guard x > 0, x < 3 else { return }
         for i in 0..<count {
-            let life = 1.4 + 1.3 * rnd(i, id * 10 + 1)
+            let life = 1.3 + 1.5 * rnd(i, id * 10 + 1)
             guard x < life else { continue }
-            let ang = rnd(i, id * 10 + 2) * .pi * 2
-            let v = speed * (0.35 + 0.65 * rnd(i, id * 10 + 3)) * Double(s)
-            let drag = 1.8
-            let dist = v * (1 - exp(-drag * x)) / drag
-            let fall = 260 * Double(s) * x * x
-            let pt = CGPoint(x: c.x + cos(ang) * dist, y: c.y + sin(ang) * dist + fall)
-            let vNow = v * exp(-drag * x)
-            let tail = CGPoint(x: pt.x - cos(ang) * vNow * 0.045, y: pt.y - sin(ang) * vNow * 0.045 - 2 * 260 * Double(s) * x * 0.045)
-            let fade = 1 - x / life
+            let u = rnd(i, id * 10 + 2) * 2 - 1
+            let th = rnd(i, id * 10 + 5) * .pi * 2
+            let q = (1 - u * u).squareRoot()
+            let v = speed * (0.35 + 0.65 * rnd(i, id * 10 + 3)) * S
+            func pos(_ e: Double) -> (CGPoint, Double) {
+                let e = max(0, e)
+                let dist = v * (1 - exp(-1.8 * e)) / 1.8
+                return project(q * cos(th) * dist, q * sin(th) * dist + 260 * S * e * e, u * dist)
+            }
+            let (head, k) = pos(x)
+            let (tail, _) = pos(x - 0.05)
+            let fade = pow(1 - x / life, 1.3) * min(1, 0.35 + 0.65 * k)
+            let w = (1.4 + 2.4 * rnd(i, id * 10 + 4)) * S * k
+            let col = tier == .legend && i % 3 == 0 ? ScoreShow.gold : color(i)
             var p = Path()
             p.move(to: tail)
-            p.addLine(to: pt)
-            let col = tier == .legend && i % 3 == 0 ? ScoreShow.gold : color(i)
-            ctx.stroke(p, with: .linearGradient(Gradient(colors: [.clear, col.opacity(fade), .white.opacity(fade)]), startPoint: tail, endPoint: pt),
-                       style: StrokeStyle(lineWidth: (2 + 2.5 * rnd(i, id * 10 + 4)) * Double(s), lineCap: .round))
+            p.addLine(to: head)
+            ctx.stroke(p, with: .color(col.opacity(fade * 0.35)), style: StrokeStyle(lineWidth: w * 4, lineCap: .round))
+            ctx.stroke(p, with: .linearGradient(Gradient(colors: [col.opacity(0), col.opacity(fade), .white.opacity(fade)]), startPoint: tail, endPoint: head),
+                       style: StrokeStyle(lineWidth: w, lineCap: .round))
+            if i % 7 == 0, fade > 0.3 {
+                star(&ctx, at: head, radius: 26 * S * k * fade, alpha: fade * (0.6 + 0.4 * sin(x * 40 + Double(i))), color: .white)
+            }
         }
     }
 
-    /// Rockets go up from the bottom and burst, one after another, starting with the grade stamp.
+    /// Fine dust hanging in the air after the burst, twinkling out within a few seconds.
+    private func glitter(_ ctx: inout GraphicsContext) {
+        let x = t - ScoreShow.burst
+        guard x > 0, x < 4 else { return }
+        for i in 0..<110 {
+            let life = 1.8 + 2.2 * rnd(i, 41)
+            guard x < life else { continue }
+            let u = rnd(i, 42) * 2 - 1
+            let th = rnd(i, 43) * .pi * 2
+            let q = (1 - u * u).squareRoot()
+            let dist = (120 + 420 * rnd(i, 44)) * S * ScoreShow.easeOut(x / 1.6)
+            let (pt, k) = project(q * cos(th) * dist, q * sin(th) * dist + 20 * S * x, u * dist)
+            let tw = 0.5 + 0.5 * sin(x * (14 + 10 * rnd(i, 45)) + Double(i))
+            let a = (1 - x / life) * tw * min(1, k)
+            let r = (0.8 + 1.4 * rnd(i, 46)) * S * k
+            ctx.fill(Path(ellipseIn: CGRect(x: Double(pt.x) - r, y: Double(pt.y) - r, width: r * 2, height: r * 2)), with: .color((i % 4 == 0 ? color(i) : .white).opacity(a)))
+        }
+    }
+
+    /// A few shells after the grade lands: rockets with sparkling tails, then spheres of trailing stars that crackle out.
     private func fireworks(_ ctx: inout GraphicsContext) {
-        let interval = tier == .legend ? 0.55 : 0.95
-        let since = t - ScoreShow.stamp
-        guard since > 0 else { return }
-        let newest = Int(since / interval)
-        for n in max(0, newest - 4)...newest {
-            let launch = ScoreShow.stamp + Double(n) * interval
+        let shells = [0, 0, 3, 6][tier.rawValue]
+        guard shells > 0 else { return }
+        let interval = tier == .legend ? 0.45 : 0.7
+        for n in 0..<shells {
+            let launch = ScoreShow.stamp - 0.4 + Double(n) * interval
             let x = t - launch
-            guard x > 0 else { continue }
+            guard x > 0, x < 3.2 else { continue }
             let base = n * 7 + 100
-            let target = CGPoint(x: size.width * (0.12 + 0.76 * rnd(base, 1)), y: size.height * (0.12 + 0.33 * rnd(base, 2)))
+            let side = n % 2 == 0 ? 0.0 : 1.0
+            let target = CGPoint(x: Double(size.width) * (side == 0 ? 0.08 + 0.3 * rnd(base, 1) : 0.62 + 0.3 * rnd(base, 1)),
+                                 y: Double(size.height) * (0.12 + 0.3 * rnd(base, 2)))
             let rise = 0.6
-            let col = tier == .legend && n % 2 == 0 ? ScoreShow.gold : color(n)
+            let col = tier == .legend && n % 2 == 0 ? ScoreShow.gold : color(n + 1)
             if x < rise {
                 let p = ScoreShow.easeOut(x / rise)
-                let pt = CGPoint(x: target.x, y: size.height + 20 - (size.height + 20 - target.y) * p)
-                ctx.fill(Path(ellipseIn: CGRect(x: pt.x - 4 * s, y: pt.y - 4 * s, width: 8 * s, height: 8 * s)), with: .color(.white))
+                let y0 = Double(size.height) + 20
+                let pt = CGPoint(x: target.x, y: y0 - (y0 - Double(target.y)) * p)
+                let len = 90 * S * (1 - p * 0.6)
                 var trail = Path()
                 trail.move(to: pt)
-                trail.addLine(to: CGPoint(x: pt.x, y: pt.y + 70 * s))
-                ctx.stroke(trail, with: .linearGradient(Gradient(colors: [col.opacity(0.9), .clear]), startPoint: pt, endPoint: CGPoint(x: pt.x, y: pt.y + 70 * s)), lineWidth: 3 * s)
+                trail.addLine(to: CGPoint(x: pt.x, y: Double(pt.y) + len))
+                ctx.stroke(trail, with: .linearGradient(Gradient(colors: [.white, col.opacity(0.7), .clear]), startPoint: pt, endPoint: CGPoint(x: pt.x, y: Double(pt.y) + len)),
+                           style: StrokeStyle(lineWidth: 3 * S, lineCap: .round))
+                for k in 0..<6 {
+                    let e = (x - Double(k) * 0.05)
+                    guard e > 0 else { continue }
+                    let sp = CGPoint(x: Double(pt.x) + (rnd(base + k, 9) - 0.5) * 16 * S, y: Double(pt.y) + Double(k) * 14 * S)
+                    let r = 1.4 * S
+                    ctx.fill(Path(ellipseIn: CGRect(x: Double(sp.x) - r, y: Double(sp.y) - r, width: r * 2, height: r * 2)), with: .color(ScoreShow.gold.opacity(0.8 - Double(k) * 0.12)))
+                }
                 continue
             }
             let e = x - rise
-            guard e < 2 else { continue }
-            let fade = 1 - e / 2
-            if e < 0.25 {
-                let r = 120 * Double(s) * (1 - e / 0.25)
-                ctx.fill(Path(ellipseIn: CGRect(x: target.x - r, y: target.y - r, width: r * 2, height: r * 2)),
-                         with: .radialGradient(Gradient(colors: [.white.opacity(0.6), col.opacity(0.3), .clear]), center: target, startRadius: 0, endRadius: r))
+            if e < 0.3 {
+                let r = 160 * S * (1 - e / 0.3)
+                ctx.fill(Path(ellipseIn: CGRect(x: Double(target.x) - r, y: Double(target.y) - r, width: r * 2, height: r * 2)),
+                         with: .radialGradient(Gradient(colors: [.white.opacity(0.7), col.opacity(0.35), .clear]), center: target, startRadius: 0, endRadius: r))
             }
-            for i in 0..<64 {
-                let ang = Double(i) / 64 * .pi * 2 + rnd(base, 3)
-                let v = (260 + 60 * rnd(base + i, 4)) * Double(s)
-                let dist = v * (1 - exp(-2.2 * e)) / 2.2
-                let pt = CGPoint(x: target.x + cos(ang) * dist, y: target.y + sin(ang) * dist + 70 * Double(s) * e * e)
-                let twinkle = 0.6 + 0.4 * sin(e * 30 + Double(i))
-                let r = 2.6 * Double(s)
-                ctx.fill(Path(ellipseIn: CGRect(x: pt.x - r, y: pt.y - r, width: r * 2, height: r * 2)), with: .color((i % 5 == 0 ? Color.white : col).opacity(fade * twinkle)))
+            let count = 120
+            let v = (300 + 80 * rnd(base, 4)) * S
+            for i in 0..<count {
+                let z = 1 - 2 * (Double(i) + 0.5) / Double(count)
+                let q = (1 - z * z).squareRoot()
+                let th = Double(i) * 2.399963 + rnd(base, 3) * 6.28
+                func pos(_ e: Double) -> (CGPoint, Double) {
+                    let e = max(0, e)
+                    let d = v * (1 - exp(-2.4 * e)) / 2.4
+                    let k = focal / (focal + z * d)
+                    return (CGPoint(x: Double(target.x) + q * cos(th) * d * k, y: Double(target.y) + (q * sin(th) * d + 90 * S * e * e) * k), k)
+                }
+                let life = 1.9 + 0.6 * rnd(base + i, 5)
+                guard e < life else { continue }
+                let (head, k) = pos(e)
+                let (tail, _) = pos(e - 0.14)
+                var fade = (1 - e / life) * min(1, 0.4 + 0.6 * k)
+                if e > life * 0.65 { fade *= rnd(base + i, Int(e * 30)) > 0.5 ? 1 : 0.15 }
+                let w = 2.2 * S * k
+                var p = Path()
+                p.move(to: tail)
+                p.addLine(to: head)
+                ctx.stroke(p, with: .linearGradient(Gradient(colors: [col.opacity(0), col.opacity(fade)]), startPoint: tail, endPoint: head), style: StrokeStyle(lineWidth: w, lineCap: .round))
+                let r = w * 1.1
+                ctx.fill(Path(ellipseIn: CGRect(x: Double(head.x) - r, y: Double(head.y) - r, width: r * 2, height: r * 2)), with: .color(.white.opacity(fade)))
             }
         }
     }
 
+    /// Gold specks falling once across the screen for an S.
     private func goldRain(_ ctx: inout GraphicsContext) {
-        guard t > ScoreShow.stamp else { return }
         let x = t - ScoreShow.stamp
-        for i in 0..<70 {
-            let delay = rnd(i, 61) * 2
-            let e = x - delay
+        guard x > 0, x < 6 else { return }
+        for i in 0..<90 {
+            let e = x - rnd(i, 61) * 1.5
             guard e > 0 else { continue }
-            let speed = (120 + 120 * rnd(i, 62)) * Double(s)
-            let span = Double(size.height) + 40
-            let y = (e * speed).truncatingRemainder(dividingBy: span) - 20
-            let px = Double(size.width) * rnd(i, 63) + sin(e * 1.5 + Double(i)) * 14 * Double(s)
+            let speed = (160 + 160 * rnd(i, 62)) * S
+            let y = e * speed - 20
+            guard y < Double(size.height) + 10 else { continue }
+            let px = Double(size.width) * rnd(i, 63) + sin(e * 1.5 + Double(i)) * 14 * S
             let tw = 0.5 + 0.5 * sin(e * 9 + Double(i) * 2)
-            let r = (1.5 + 1.5 * rnd(i, 64)) * Double(s)
-            ctx.fill(Path(ellipseIn: CGRect(x: px - r, y: y - r, width: r * 2, height: r * 2)), with: .color(ScoreShow.gold.opacity(0.4 + 0.6 * tw)))
+            let r = (1.2 + 1.8 * rnd(i, 64)) * S
+            var p = Path()
+            p.move(to: CGPoint(x: px, y: y - speed * 0.05))
+            p.addLine(to: CGPoint(x: px, y: y))
+            ctx.stroke(p, with: .color(ScoreShow.gold.opacity((0.3 + 0.7 * tw) * 0.8)), style: StrokeStyle(lineWidth: r * 1.4, lineCap: .round))
         }
     }
 
-    private func bubbles(_ ctx: inout GraphicsContext) {
-        guard t > ScoreShow.burst else { return }
+    /// Two confetti cannons fire from the bottom corners on the burst; the pieces flutter down once and are gone.
+    private func confettiCannons(_ ctx: inout GraphicsContext) {
         let x = t - ScoreShow.burst
-        for i in 0..<40 {
-            let e = x - rnd(i, 71) * 3
-            guard e > 0 else { continue }
-            let speed = (50 + 70 * rnd(i, 72)) * Double(s)
-            let span = Double(size.height) + 80
-            let y = Double(size.height) + 40 - (e * speed).truncatingRemainder(dividingBy: span)
-            let px = Double(size.width) * rnd(i, 73) + sin(e * 1.2 + Double(i)) * 24 * Double(s)
-            let r = (8 + 22 * rnd(i, 74)) * Double(s)
-            let rect = CGRect(x: px - r, y: y - r, width: r * 2, height: r * 2)
-            ctx.stroke(Path(ellipseIn: rect), with: .color(color(i).opacity(0.45)), lineWidth: 1.5 * s)
-            ctx.fill(Path(ellipseIn: rect.insetBy(dx: r * 0.55, dy: r * 0.55).offsetBy(dx: -r * 0.3, dy: -r * 0.3)), with: .color(.white.opacity(0.35)))
-        }
-    }
-
-    /// Stars, notes, mics and hearts that pop out with the burst and float up through the scene.
-    private func objects(_ ctx: inout GraphicsContext) {
-        guard t > ScoreShow.burst else { return }
-        var symbols = ["star.fill", "music.note", "sparkles", "music.mic", "heart.fill", "music.quarternote.3"]
-        if tier == .legend { symbols.append("crown.fill") }
-        if tier.rawValue >= ScoreShow.Tier.fireworks.rawValue { symbols.append("trophy.fill") }
-        let resolved = symbols.map { ctx.resolve(Image(systemName: $0)) }
-        let count = [14, 22, 26, 30][tier.rawValue]
-        let x = t - ScoreShow.burst
+        guard x > 0, x < 9 else { return }
+        let count = tier == .bright ? 90 : 140
+        let drag = 2.2, gravity = 520 * S
         for i in 0..<count {
-            let depth = 0.45 + 0.55 * rnd(i, 21)
-            let ang = rnd(i, 22) * .pi * 2
-            let throwDist = (180 + 320 * rnd(i, 23)) * Double(s) * depth
-            let out = ScoreShow.easeOut(x / 1.1)
-            let rise = max(0, x - 0.6) * (26 + 40 * rnd(i, 24)) * Double(s) * depth
-            let span = Double(size.height) + 160 * Double(s)
-            var y = Double(c.y) + sin(ang) * throwDist * out * 0.75 - rise + 80 * Double(s)
-            y = y.truncatingRemainder(dividingBy: span)
-            if y < 0 { y += span }
-            let pt = CGPoint(x: Double(c.x) + cos(ang) * throwDist * out + sin(x * (0.8 + rnd(i, 25)) + Double(i)) * 18 * Double(s), y: y - 80 * Double(s))
-            let grow = ScoreShow.pop(t, at: ScoreShow.burst + rnd(i, 26) * 0.25)
-            let side = (34 + 46 * rnd(i, 27)) * Double(s) * depth * grow
-            guard side > 1 else { continue }
-            var img = resolved[i % resolved.count]
-            let col = (tier == .legend && i % 3 == 0) || symbols[i % symbols.count] == "crown.fill" || symbols[i % symbols.count] == "trophy.fill" ? ScoreShow.gold : color(i)
-            img.shading = .color(col.opacity(0.35 + 0.55 * depth))
-            var c2 = ctx
-            c2.translateBy(x: pt.x, y: pt.y)
-            c2.rotate(by: .radians(sin(x * (0.6 + rnd(i, 28)) + Double(i)) * 0.5))
-            c2.draw(img, in: CGRect(x: -side / 2, y: -side / 2, width: side, height: side))
-        }
-    }
-
-    private func confettiFall(_ ctx: inout GraphicsContext) {
-        guard t > ScoreShow.burst else { return }
-        let x = t - ScoreShow.burst
-        let count = tier == .bright ? 70 : 100
-        for i in 0..<count {
-            let e = x - rnd(i, 31) * 2.5
+            let left = i % 2 == 0
+            let e = x - rnd(i, 31) * 0.25
             guard e > 0 else { continue }
-            let speed = (140 + 170 * rnd(i, 32)) * Double(s)
-            let span = Double(size.height) + 60
-            let y = (e * speed).truncatingRemainder(dividingBy: span) - 30
-            let px = Double(size.width) * rnd(i, 33) + sin(e * 2 + Double(i)) * 22 * Double(s)
+            let spread = 0.25 + 0.55 * rnd(i, 32)
+            let ang = -Double.pi / 2 + (left ? spread : -spread)
+            let v = (1300 + 900 * rnd(i, 33)) * S
+            let decay = (1 - exp(-drag * e)) / drag
+            let px = (left ? 0 : Double(size.width)) + cos(ang) * v * decay + sin(e * (2 + 2 * rnd(i, 36)) + Double(i)) * 26 * S * min(1, e)
+            let py = Double(size.height) + 10 + sin(ang) * v * decay + gravity / drag * (e - decay)
+            guard py < Double(size.height) + 40 else { continue }
             var c2 = ctx
-            c2.translateBy(x: px, y: y)
-            c2.rotate(by: .radians(e * (2 + 3 * rnd(i, 34))))
-            c2.scaleBy(x: cos(e * (3 + 4 * rnd(i, 35))), y: 1)
+            c2.translateBy(x: px, y: py)
+            c2.rotate(by: .radians(e * (2 + 4 * rnd(i, 34))))
+            c2.scaleBy(x: cos(e * (4 + 6 * rnd(i, 35))), y: 1)
             let col = tier == .legend && i % 4 == 0 ? ScoreShow.gold : color(i)
-            c2.fill(Path(roundedRect: CGRect(x: -6 * s, y: -11 * s, width: 12 * s, height: 22 * s), cornerRadius: 3 * s), with: .color(col.opacity(0.9)))
+            let shade = (0.75 + 0.25 * sin(e * 7 + Double(i))) * min(1, (9 - x) / 2)
+            if i % 5 == 0 {
+                c2.fill(Path(ellipseIn: CGRect(x: -6 * S, y: -6 * S, width: 12 * S, height: 12 * S)), with: .color(col.opacity(0.95 * shade)))
+            } else {
+                c2.fill(Path(roundedRect: CGRect(x: -5 * S, y: -10 * S, width: 10 * S, height: 20 * S), cornerRadius: 2 * S), with: .color(col.opacity(0.95 * shade)))
+            }
         }
     }
 
@@ -404,11 +505,6 @@ private struct ShowPainter {
         let x = t - ScoreShow.burst
         guard x > 0, x < 0.6 else { return }
         ctx.fill(Path(CGRect(origin: .zero, size: size)), with: .color(.white.opacity(0.75 * exp(-x * 8))))
-    }
-
-    private func kick(_ at: Double) -> Double {
-        let x = t - at
-        return x > 0 ? exp(-x * 7) : 0
     }
 }
 
