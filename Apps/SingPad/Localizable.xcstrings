@@ -5001,6 +5001,36 @@
           }
         }
       }
+    },
+    "Immersive score show on the TV and tablets": {
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Show des scores immersif sur la TV et les tablettes"
+          }
+        }
+      }
+    },
+    "Together": {
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ensemble"
+          }
+        }
+      }
+    },
+    "Your score": {
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ton score"
+          }
+        }
+      }
     }
   },
   "version": "1.0"

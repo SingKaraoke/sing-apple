@@ -315,6 +315,7 @@ final class PadModel {
 
     /// How far the Mac's clock is ahead of this device's, measured on each connection.
     var clockOffset: TimeInterval = 0
+    var dismissedScoreShow: String?
     var updateAvailable: String?
     @ObservationIgnored private var statusTask: Task<Void, Never>?
 

@@ -36,6 +36,12 @@ struct MainTabs: View {
             }
         }
         .tabBarMinimizeBehavior(.onScrollDown)
+        .overlay {
+            if UIDevice.current.userInterfaceIdiom == .pad, let r = model.scoreShowResult {
+                PadScoreShow(result: r).transition(.opacity)
+            }
+        }
+        .animation(.easeOut(duration: 0.4), value: model.scoreShowResult?.entryID)
         .sheet(isPresented: $pickingSinger) { SingerPicker() }
         .task {
             if model.currentSinger == nil {
@@ -221,6 +227,7 @@ struct Teleprompter: View {
         )
         m.pitch = pitch
         m.result = s.result
+        m.clockOffset = model.clockOffset
         m.leaderboard = s.leaderboard ?? []
         m.meters = { [model] in model.meters }
         return TVStageView(model: m) { model.position }
