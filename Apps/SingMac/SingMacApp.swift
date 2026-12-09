@@ -27,6 +27,11 @@ struct SingMacApp: App {
                 Button("Restart Song") { app.host?.restart() }.keyboardShortcut("r", modifiers: [.command, .shift])
                 Divider()
                 Button(app.tv.isVisible ? "Hide TV Window" : "Show TV Window") { app.toggleTV() }.keyboardShortcut("t", modifiers: [.command, .shift])
+                Divider()
+                Button(app.host?.mode == .quiz ? "Passer en Karaoké" : "Passer en La Suite !") {
+                    app.host?.setMode(app.host?.mode == .quiz ? .karaoke : .quiz)
+                }
+                .keyboardShortcut("m", modifiers: [.command, .shift])
             }
         }
     }

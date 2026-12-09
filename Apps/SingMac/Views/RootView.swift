@@ -5,7 +5,7 @@ import SwiftUI
 import Translation
 
 enum Pane: String, CaseIterable, Identifiable {
-    case nowPlaying, queue, library, singers, stats, pads, storage, settings
+    case nowPlaying, queue, library, quiz, singers, stats, pads, storage, settings
     var id: String { rawValue }
 
     var title: String {
@@ -13,6 +13,7 @@ enum Pane: String, CaseIterable, Identifiable {
         case .nowPlaying: "Now Playing"
         case .queue: "Queue"
         case .library: "Library"
+        case .quiz: "La Suite !"
         case .singers: "Singers"
         case .stats: "Stats"
         case .pads: "Pads"
@@ -26,6 +27,7 @@ enum Pane: String, CaseIterable, Identifiable {
         case .nowPlaying: "music.mic"
         case .queue: "list.number"
         case .library: "music.note.list"
+        case .quiz: "text.word.spacing"
         case .singers: "person.2.fill"
         case .stats: "chart.bar.xaxis"
         case .pads: "ipad.and.iphone"
@@ -44,7 +46,7 @@ struct RootView: View {
             NavigationSplitView {
                 List(selection: $pane) {
                     Section {
-                        ForEach([Pane.nowPlaying, .queue, .library]) { p in row(p, host: host) }
+                        ForEach([Pane.nowPlaying, .queue, .library, .quiz]) { p in row(p, host: host) }
                     }
                     Section("Party") {
                         ForEach([Pane.singers, .stats, .pads]) { p in row(p, host: host) }
@@ -61,6 +63,7 @@ struct RootView: View {
                     case .nowPlaying: NowPlayingPane(host: host)
                     case .queue: QueuePane(host: host)
                     case .library: LibraryPane(host: host)
+                    case .quiz: QuizPane(host: host)
                     case .singers: SingersPane(host: host)
                     case .stats: StatsPane(host: host)
                     case .pads: PadsPane(host: host)
@@ -68,8 +71,18 @@ struct RootView: View {
                     case .settings: SettingsPane(host: host)
                     }
                 }
-                .toolbar { TransportToolbar(host: host) }
+                .toolbar {
+                    ToolbarItem(placement: .navigation) { ModeToolbarPicker(host: host) }
+                    TransportToolbar(host: host)
+                }
             }
+            .overlay {
+                if host.mode == nil {
+                    ModePickerOverlay(host: host).transition(.opacity)
+                }
+            }
+            .animation(.easeInOut(duration: 0.4), value: host.mode)
+            .onChange(of: host.mode) { _, m in if m == .quiz { pane = .quiz } }
             .translationTask(host.pendingTranslationDownload.map { TranslationSession.Configuration(source: .init(identifier: $0.source), target: .init(identifier: $0.target)) }) { session in
                 nonisolated(unsafe) let s = session
                 try? await s.prepareTranslation()
@@ -97,6 +110,19 @@ struct RootView: View {
         Label(p.title, systemImage: p.symbol)
             .badge(p == .queue ? host.queue.entries.count : (p == .pads ? host.connectedPads.count : 0))
             .tag(p)
+    }
+}
+
+/// Karaoke or quiz, always one click away.
+struct ModeToolbarPicker: View {
+    var host: HostController
+
+    var body: some View {
+        Picker("Mode", selection: Binding(get: { host.mode ?? .karaoke }, set: { host.setMode($0) })) {
+            ForEach(AppMode.allCases, id: \.self) { m in Label(m.title, systemImage: m.symbol).tag(m) }
+        }
+        .pickerStyle(.segmented)
+        .help("Karaoké ou La Suite ! (⌘⇧M)")
     }
 }
 

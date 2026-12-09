@@ -182,8 +182,11 @@ public struct LiveState: Codable, Sendable, Hashable {
     public var mode: AppMode? = nil
     /// The quiz in progress (or suspended), when there is one.
     public var quiz: QuizState? = nil
-    /// A suspended quiz game that "Reprendre la partie" picks up.
+    /// A suspended quiz game that "Reprendre la partie" picks up. Always sent by Macs that know the quiz.
     public var quizResumable: Bool? = nil
+
+    /// The mode to show: nil means "not chosen yet" only on a Mac that knows modes, older ones are karaoke.
+    public var effectiveMode: AppMode? { mode ?? (quizResumable == nil ? .karaoke : nil) }
 
     public var preparing: [SongID: Double] {
         Dictionary(uniqueKeysWithValues: preparingByID.compactMap { k, v in SongID(k).map { ($0, v) } })

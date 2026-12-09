@@ -159,6 +159,11 @@ struct TVRootView: View {
         model.meters = { [host] in host.nowPlaying.state == .playing ? host.micLevels : [] }
         model.live = { [host] in (host.livePoints, host.liveScore) }
         model.voices = { [host] in host.liveVoices }
+        model.mode = host.mode
+        model.quiz = host.quizStateForScreens
+        model.quizSettings = host.settings.quiz
+        model.quizResumable = host.quizSuspended != nil
+        if host.mode == .quiz { model.artwork = model.quiz?.song.flatMap { artwork.image($0.id, host: host) } }
         return model
     }
 
@@ -169,6 +174,7 @@ struct TVRootView: View {
             .environment(\.singTheme, theme())
             .animation(.easeInOut(duration: 0.8), value: np.state)
             .animation(.easeInOut(duration: 0.8), value: np.entry?.id)
+            .animation(.easeInOut(duration: 1.2), value: host.mode)
             .overlay(alignment: .topTrailing) {
                 if showControls {
                     HStack(spacing: 10) {

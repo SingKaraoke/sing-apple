@@ -72,6 +72,19 @@ extension HostController {
         quiz = nil
     }
 
+    /// The Mac's own window acts as a host tablet.
+    public func quizFromMac(_ message: ClientMessage) {
+        Task {
+            do {
+                try await handleQuiz(message, from: PadIdentity(padID: "mac", name: "Mac", role: .host))
+            } catch let e as ErrorBody {
+                lastError = e.message
+            } catch {
+                lastError = error.localizedDescription
+            }
+        }
+    }
+
     // MARK: Pads
 
     func handleQuiz(_ message: ClientMessage, from pad: PadIdentity) async throws {
@@ -708,7 +721,7 @@ extension HostController {
         if let l = quizLocale, l.language.languageCode?.identifier == String(language.prefix(2)) { return }
         quiz?.setRecognition(QuizRecognition(available: false, locale: language, installing: 0))
         scheduleBroadcast()
-        let locale = await QuizListener.prepare(language: language) { p in
+        let locale = await QuizListener.prepare(language: language) { [weak self] p in
             Task { @MainActor [weak self] in
                 guard let self, self.quiz?.state.recognition?.installing != nil else { return }
                 self.quiz?.setRecognition(QuizRecognition(available: false, locale: language, installing: p))
@@ -754,7 +767,7 @@ extension HostController {
     }
 
     /// The state screens get: in the party game the guesses stay hidden until the reveal.
-    var quizStateForScreens: QuizState? {
+    public var quizStateForScreens: QuizState? {
         guard mode == .quiz, var s = quiz?.state else { return nil }
         if s.format == .ensemble, s.expectedWords == nil {
             for (id, g) in s.guesses { s.guesses[id]?.words = g.words.map { $0.isEmpty ? "" : "•" } }

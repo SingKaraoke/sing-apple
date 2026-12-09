@@ -1153,7 +1153,7 @@ public final class HostController: HostAPI {
         state.micSources = micSources
         state.mode = mode
         state.quiz = quizStateForScreens
-        state.quizResumable = quizSuspended != nil ? true : nil
+        state.quizResumable = quizSuspended != nil
         return state
     }
 
