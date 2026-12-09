@@ -80,7 +80,9 @@ public final class CrepeExtractor: @unchecked Sendable {
 
     private func value(_ a: MLMultiArray, _ off: Int) -> Float {
         switch a.dataType {
+        #if !arch(x86_64)
         case .float16: Float(a.dataPointer.assumingMemoryBound(to: Float16.self)[off])
+        #endif
         case .double: Float(a.dataPointer.assumingMemoryBound(to: Double.self)[off])
         default: a.dataPointer.assumingMemoryBound(to: Float.self)[off]
         }

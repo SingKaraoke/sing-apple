@@ -225,7 +225,9 @@ public final class DemucsSeparator: @unchecked Sendable {
         var off = 0
         for i in 0..<idx.count { off += idx[i] * strides[i] }
         switch a.dataType {
+        #if !arch(x86_64)
         case .float16: return Float(a.dataPointer.assumingMemoryBound(to: Float16.self)[off])
+        #endif
         case .double: return Float(a.dataPointer.assumingMemoryBound(to: Double.self)[off])
         default: return a.dataPointer.assumingMemoryBound(to: Float.self)[off]
         }
