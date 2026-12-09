@@ -47,3 +47,13 @@ import Testing
         #expect(b.voices[1].points.map(\.time) == [1])
     }
 }
+
+@Suite struct SystemSettingsCodingTests {
+    @Test func maintenanceOffSurvivesARoundTrip() throws {
+        var s = SystemSettings()
+        s.maintenanceHour = nil
+        let back = try JSONDecoder().decode(SystemSettings.self, from: JSONEncoder().encode(s))
+        #expect(back.maintenanceHour == nil)
+        #expect(try JSONDecoder().decode(SystemSettings.self, from: Data("{}".utf8)).maintenanceHour == 4)
+    }
+}

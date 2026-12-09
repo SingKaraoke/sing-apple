@@ -341,6 +341,18 @@ public struct SystemSettings: Codable, Sendable, Hashable {
         maintenanceHour = c.contains(.maintenanceHour) ? (try? c.decodeIfPresent(Int.self, forKey: .maintenanceHour)) ?? nil : d.maintenanceHour
         musicBrainz = v(.musicBrainz, d.musicBrainz)
     }
+
+    enum CodingKeys: String, CodingKey { case processLibraryInBackground, pauseProcessingWhileSinging, restAfterMinutes, maintenanceHour, musicBrainz }
+
+    /// Writes `maintenanceHour` even when it is off, as null: a missing key means "the default hour".
+    public func encode(to encoder: Encoder) throws {
+        var c = encoder.container(keyedBy: CodingKeys.self)
+        try c.encode(processLibraryInBackground, forKey: .processLibraryInBackground)
+        try c.encode(pauseProcessingWhileSinging, forKey: .pauseProcessingWhileSinging)
+        try c.encode(restAfterMinutes, forKey: .restAfterMinutes)
+        if let h = maintenanceHour { try c.encode(h, forKey: .maintenanceHour) } else { try c.encodeNil(forKey: .maintenanceHour) }
+        try c.encode(musicBrainz, forKey: .musicBrainz)
+    }
 }
 
 public struct NetworkSettings: Codable, Sendable, Hashable {
