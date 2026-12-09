@@ -221,6 +221,9 @@ public struct QuizEngine: Codable, Sendable {
             if let h = hints[i] { out[i] = h; continue }
             out[i] = queue.popFirst() ?? ""
         }
+        let heard = { (w: [String]) in w.indices.contains { hints[$0] == nil && !w[$0].isEmpty } }
+        // The recognizer can close a phrase with an empty result: keep what was already heard.
+        if !heard(out), heard(g.words) { return }
         g.words = out
         state.guesses[playerID] = g
     }
@@ -434,7 +437,8 @@ public struct QuizEngine: Codable, Sendable {
             if state.inFinale { finish(now: now); return .gameOver }
             state.levelIndex += 1
             if state.levelIndex < state.levels.count { return .board }
-            if settings.finale, !state.finaleOffered {
+            // Doubling nothing is no choice: a run that banked no points just ends.
+            if settings.finale, !state.finaleOffered, state.scores.values.contains(where: { $0 > 0 }) {
                 state.finaleOffered = true
                 setPhase(.finaleOffer, now: now)
                 return .finaleOffer
@@ -566,6 +570,18 @@ public struct QuizEngine: Codable, Sendable {
         allLogs += pendingLogs
         pendingLogs = []
         finish(now: now)
+    }
+
+    /// A round whose result is already on screen counts: it is closed before leaving, so its points stay.
+    /// Returns the round's logs to save and what comes next, or nil when no result was shown yet.
+    public mutating func closeShownRound(now: Date = .now) -> (logs: [QuizRoundLog], next: QuizNext)? {
+        guard [.outcome, .playOut].contains(state.phase) else { return nil }
+        let logs = pendingLogs
+        let n = next(now: now)
+        awarded = [:]
+        finaleBase = nil
+        pendingLogs = []
+        return (logs, n)
     }
 
     /// Leaving the quiz keeps the game; it starts again from the board (or a new song) when resumed.

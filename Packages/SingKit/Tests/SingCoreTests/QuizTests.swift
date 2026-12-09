@@ -351,6 +351,8 @@ func plan(_ words: [String], start: Double = 100) -> QuizBlankPlan {
         #expect(e.state.guesses["p0"]?.words == ["un", "deux", ""])
         e.transcript("p0", words: ["un", "deux", "trois", "quatre"])
         #expect(e.state.guesses["p0"]?.words == ["un", "deux", "trois"])
+        e.transcript("p0", words: [])
+        #expect(e.state.guesses["p0"]?.words == ["un", "deux", "trois"])
         e.editWord("p0", index: 1, text: "Dos")
         #expect(e.state.guesses["p0"]?.words == ["un", "dos", "trois"])
         e.resing("p0")
@@ -372,6 +374,31 @@ func plan(_ words: [String], start: Double = 100) -> QuizBlankPlan {
         round(&e, ["un", "deux", "trois", "quatre"], answers: ["p0": "un deux trois cinq"])
         #expect(e.state.scores["p0"] == 10)
         #expect(e.state.ladder[1].right == false)
+    }
+
+    @Test func leavingAfterTheResultKeepsThePoints() {
+        var e = engine(.parcours)
+        round(&e, ["a", "b", "c"], answers: ["p0": "a b c"])
+        #expect(e.state.scores["p0"] == 10)
+        let closed = e.closeShownRound(now: now)
+        #expect(closed?.next == .board)
+        e.suspend(now: now)
+        #expect(e.state.scores["p0"] == 10)
+        let r = e.resume(now: now)
+        #expect(r == .board)
+        #expect(e.state.levelIndex == 1)
+        #expect(e.state.ladder[0].right == true)
+    }
+
+    @Test func leavingBeforeTheResultReplaysTheRound() {
+        var e = engine(.parcours)
+        e.beginRound(blank: plan(["a", "b"]), lyrics: quizLyrics(["x"]), language: "fr", now: now)
+        e.stop(now: now)
+        #expect(e.closeShownRound(now: now) == nil)
+        e.suspend(now: now)
+        _ = e.resume(now: now)
+        #expect(e.state.levelIndex == 0)
+        #expect(e.state.scores["p0", default: 0] == 0)
     }
 
     @Test func partialPointsWhenEnabled() {
@@ -405,6 +432,13 @@ func plan(_ words: [String], start: Double = 100) -> QuizBlankPlan {
         var e = lost
         let r7 = e.next(now: now)
         #expect(r7 == .gameOver)
+    }
+
+    @Test func noFinaleWithoutPoints() {
+        var e = engine(.parcours) { $0.levels = [10] }
+        round(&e, ["a", "b", "c"], answers: ["p0": "faux"])
+        #expect(e.next(now: now) == .gameOver)
+        #expect(e.state.title == nil)
     }
 
     @Test func bankingTheScoreEndsTheGame() {
