@@ -220,6 +220,8 @@ public enum ServerMessage: Sendable {
     case error(ErrorBody)
     /// Live mic levels, several times a second while someone sings.
     case meter(Meter)
+    /// The live pitch lines on the TV guide, several times a second while someone sings.
+    case livePitch(LivePitchFrame)
 
     public struct Hello: Codable, Sendable { public var server: ServerInfo; public var role: PadRole; public var padID: String
         public init(server: ServerInfo, role: PadRole, padID: String) { self.server = server; self.role = role; self.padID = padID } }
@@ -251,6 +253,7 @@ extension ServerMessage: Codable {
         case "toast": self = .toast(try c.decode(Toast.self, forKey: .data))
         case "error": self = .error(try c.decode(ErrorBody.self, forKey: .data))
         case "meter": self = .meter(try c.decode(Meter.self, forKey: .data))
+        case "livePitch": self = .livePitch(try c.decode(LivePitchFrame.self, forKey: .data))
         case let other: throw DecodingError.dataCorruptedError(forKey: .type, in: c, debugDescription: "unknown type \(other)")
         }
     }
@@ -266,6 +269,7 @@ extension ServerMessage: Codable {
         case .toast(let v): try c.encode("toast", forKey: .type); try c.encode(v, forKey: .data)
         case .error(let v): try c.encode("error", forKey: .type); try c.encode(v, forKey: .data)
         case .meter(let v): try c.encode("meter", forKey: .type); try c.encode(v, forKey: .data)
+        case .livePitch(let v): try c.encode("livePitch", forKey: .type); try c.encode(v, forKey: .data)
         }
     }
 }

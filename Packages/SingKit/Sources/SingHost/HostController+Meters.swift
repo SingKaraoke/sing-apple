@@ -12,6 +12,9 @@ extension HostController {
                 guard let self, self.nowPlaying.state == .playing || self.nowPlaying.state == .paused else { return }
                 guard self.mic.isRunning else { continue }
                 await self.server?.broadcast(.meter(.init(levels: self.micLevels, sources: self.sourceLevels)))
+                if self.nowPlaying.state == .playing, !self.livePoints.isEmpty || !self.liveVoices.isEmpty {
+                    await self.server?.broadcast(.livePitch(LivePitchFrame.frame(points: self.livePoints, score: self.liveScore, voices: self.liveVoices)))
+                }
             }
         }
     }

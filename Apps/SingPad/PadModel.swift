@@ -270,6 +270,8 @@ final class PadModel {
             toast = t.message
         case .meter(let m):
             meters = m.levels
+        case .livePitch:
+            break
         case .error(let e):
             toast = e.message
             if e.code == "unauthorized" { disconnect() }

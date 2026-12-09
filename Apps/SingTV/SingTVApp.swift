@@ -31,10 +31,12 @@ final class TVModel {
     var pitch: PitchTrack?
     var artwork: Image?
     var connected = false
+    /// The live pitch lines, one per singer while several mics sing, rebuilt from the Mac's frames.
+    @ObservationIgnored var live = LivePitchBuffer()
     var error: String?
     /// Delay to line the words up with the sound when the Mac plays through AirPlay to this TV.
     var offset: Double = UserDefaults.standard.double(forKey: "offset") { didSet { UserDefaults.standard.set(offset, forKey: "offset") } }
-    @ObservationIgnored private var live: LiveConnection?
+    @ObservationIgnored private var connection: LiveConnection?
     @ObservationIgnored private var browser: ServerBrowser?
     @ObservationIgnored private var loadedFor: SongID?
 
@@ -65,18 +67,18 @@ final class TVModel {
 
     func connect() {
         guard let saved, let url = client?.liveURL else { return }
-        live?.stop()
+        connection?.stop()
         let c = LiveConnection(url: url, token: saved.token) { [weak self] m in
             Task { @MainActor in self?.receive(m) }
         } onStatus: { [weak self] s in
             Task { @MainActor in self?.connected = s == .connected }
         }
-        live = c
+        connection = c
         c.start()
     }
 
     func forget() {
-        live?.stop()
+        connection?.stop()
         saved = nil
         state = LiveState()
     }
@@ -89,6 +91,8 @@ final class TVModel {
         case .position(let p):
             state.nowPlaying.positionMs = p.positionMs
             state.nowPlaying.positionAt = p.at
+        case .livePitch(let f):
+            live.apply(f)
         case .error(let e) where e.code == "unauthorized":
             forget()
         default:
@@ -100,6 +104,7 @@ final class TVModel {
         let id = state.nowPlaying.entry?.song.id
         guard id != loadedFor else { return }
         loadedFor = id
+        live.reset()
         lyrics = nil
         pitch = nil
         artwork = nil
@@ -127,6 +132,11 @@ final class TVModel {
         m.result = state.result
         m.leaderboard = state.leaderboard ?? []
         m.recap = state.recap
+        m.live = { [weak self] in
+            guard let self, self.state.nowPlaying.state == .playing else { return ([], nil) }
+            return (self.live.points, self.live.score)
+        }
+        m.voices = { [weak self] in self?.state.nowPlaying.state == .playing ? self?.live.voices ?? [] : [] }
         return m
     }
 }
