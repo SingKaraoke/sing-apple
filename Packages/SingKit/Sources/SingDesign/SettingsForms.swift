@@ -72,6 +72,7 @@ public struct TVDisplaySettingsSections: View {
             Toggle("Score reveal", isOn: $tv.showScoreReveal)
             Toggle("Score details", isOn: $tv.showScoreDetails)
             Toggle("Confetti", isOn: $tv.showConfetti)
+            Toggle("Immersive score show on the TV and tablets", isOn: $tv.immersiveReveal)
             Toggle("Tonight's leaderboard between songs", isOn: $tv.showLeaderboard)
             Toggle("Latin spelling under other scripts", isOn: $tv.showRomanization)
             Toggle("Applause meter after each song", isOn: $tv.showApplause)

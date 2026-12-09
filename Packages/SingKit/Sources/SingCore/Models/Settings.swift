@@ -49,6 +49,8 @@ public struct TVDisplaySettings: Codable, Sendable, Hashable {
     public var showScoreReveal = true
     public var showScoreDetails = true
     public var showConfetti = true
+    /// Light, particles and fireworks over the results, on the TV and every tablet at once.
+    public var immersiveReveal = true
     /// Tonight's top scores between songs.
     public var showLeaderboard = true
     /// Latin spelling under lyrics in other scripts.
@@ -92,6 +94,7 @@ public struct TVDisplaySettings: Codable, Sendable, Hashable {
         showScoreReveal = v(.showScoreReveal, d.showScoreReveal)
         showScoreDetails = v(.showScoreDetails, d.showScoreDetails)
         showConfetti = v(.showConfetti, d.showConfetti)
+        immersiveReveal = v(.immersiveReveal, d.immersiveReveal)
         showLeaderboard = v(.showLeaderboard, d.showLeaderboard)
         showRomanization = v(.showRomanization, d.showRomanization)
         showApplause = v(.showApplause, d.showApplause)

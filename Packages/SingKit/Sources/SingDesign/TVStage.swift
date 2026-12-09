@@ -21,6 +21,8 @@ public struct TVStageModel {
     public var funFacts: [String] = []
     /// Only the Mac's own TV window knows it; other screens leave it empty.
     public var hostCode: String?
+    /// How far the Mac's clock is ahead of this screen's, so the score show plays in step everywhere.
+    public var clockOffset: TimeInterval = 0
     public var videoURL: URL?
     public var meters: () -> [Float] = { [] }
     public var live: () -> (points: [LivePitchPoint], score: Int?) = { ([], nil) }
@@ -113,7 +115,7 @@ public struct TVStageView: View {
             CountdownStage(model: model, scale: scale).transition(.blurFade)
         case .finished:
             if model.settings.showScoreReveal, let r = model.result {
-                ScoreRevealStage(result: r, settings: model.settings, scale: scale).transition(.blurFade)
+                ScoreRevealStage(result: r, settings: model.settings, scale: scale, clockOffset: model.clockOffset).transition(.blurFade)
             } else {
                 FinishedStage(model: model, scale: scale).transition(.blurFade)
             }
