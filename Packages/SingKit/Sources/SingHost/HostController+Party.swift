@@ -27,12 +27,13 @@ extension HostController {
     /// A full result for each voice that had its own mic: each phone or tablet, and each channel of the Mac's interface.
     func singerScores(_ entry: QueueEntry) -> [SingerScore] {
         var out: [SingerScore] = []
+        let colors = voiceColorMap
         func score(_ keeper: ScoreKeeper, id: String, pad: String?, singer: Singer?, name: String, voice: String?) {
             guard keeper.voicedCount >= 30 else { return }
             let ranges = voice.flatMap(voiceRanges)
             let during: ((Double) -> Bool)? = ranges.map { rs in { t in rs.contains { t >= $0.0 - 0.2 && t <= $0.1 + 0.2 } } }
             guard let r = keeper.result(track: pitchTrack, upTo: playback.duration, tolerance: scoreTolerance, during: during) else { return }
-            out.append(SingerScore(id: id, padID: pad, singerID: singer?.id, name: singer?.name ?? name, colorHex: singer?.colorHex, voice: voice,
+            out.append(SingerScore(id: id, padID: pad, singerID: singer?.id, name: singer?.name ?? name, colorHex: colors[id] ?? singer?.colorHex, voice: voice,
                                    total: r.total, grade: ScoreKeeper.grade(r.total), title: ScoreKeeper.title(for: r.categories), comment: Self.comment(r.total, r.categories), categories: r.categories))
         }
         for d in mic.phones.devices {

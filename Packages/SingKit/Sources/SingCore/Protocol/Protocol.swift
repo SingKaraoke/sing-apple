@@ -379,14 +379,17 @@ public struct MicSource: Codable, Sendable, Hashable, Identifiable {
     public var padID: String?
     public var gain: Double
     public var muted: Bool
+    /// This voice's color on the TV pitch guide, so the device can show it too.
+    public var colorHex: String?
 
-    public init(id: String, name: String, kind: String, padID: String? = nil, gain: Double = 1, muted: Bool = false) {
+    public init(id: String, name: String, kind: String, padID: String? = nil, gain: Double = 1, muted: Bool = false, colorHex: String? = nil) {
         self.id = id
         self.name = name
         self.kind = kind
         self.padID = padID
         self.gain = gain
         self.muted = muted
+        self.colorHex = colorHex
     }
 }
 

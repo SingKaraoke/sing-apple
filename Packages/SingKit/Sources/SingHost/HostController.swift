@@ -44,6 +44,10 @@ public final class HostController: HostAPI {
     public private(set) var displayPitch: PitchTrack?
     @ObservationIgnored public private(set) var livePoints: [LivePitchPoint] = []
     @ObservationIgnored public private(set) var liveScore: Int?
+    /// One live line per singer while several mics are on.
+    @ObservationIgnored public internal(set) var liveVoices: [LiveVoice] = []
+    @ObservationIgnored var voiceTracks: [String: VoiceTrack] = [:]
+    @ObservationIgnored var partRangeCache: [String: [(Double, Double)]] = [:]
     @ObservationIgnored var scoreHits = 0
     @ObservationIgnored var scoreFrames = 0
     @ObservationIgnored var pitchTask: Task<Void, Never>?
@@ -464,6 +468,9 @@ public final class HostController: HostAPI {
         scoreKeeper = ScoreKeeper()
         channelKeepers = (0..<4).map { _ in ScoreKeeper() }
         phoneKeepers = [:]
+        liveVoices = []
+        voiceTracks = [:]
+        partRangeCache = [:]
         pitchTask?.cancel()
         pitchTask = Task { [weak self] in
             while !Task.isCancelled {
@@ -495,6 +502,7 @@ public final class HostController: HostAPI {
             phoneKeepers[d.padID, default: ScoreKeeper()].add(time: t, sungMidi: on ? d.pitch.midi.map { $0 - shift } : nil, level: on ? d.meter.value : 0)
         }
         correctPitch(target: pitchTrack?.target(at: t).map { $0 + shift })
+        sampleVoices(at: t, shift: shift)
         guard let sung = sungNow.map({ $0 - shift }) else { return }
         // The live line is judged against the bars on screen, so "on target" means on the bar you see.
         let shown = displayPitch?.note(at: t)
