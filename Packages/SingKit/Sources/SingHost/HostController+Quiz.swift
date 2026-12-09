@@ -64,6 +64,15 @@ extension HostController {
         playback.stopQuizLoop(fade: 0.4)
         if quizOwnsPlayback { playback.stop(); quizOwnsPlayback = false }
         guard var q = quiz else { return }
+        if let closed = q.closeShownRound() {
+            saveQuizRounds(closed.logs, q)
+            if closed.next == .gameOver {
+                quiz = q
+                finishQuizGame(q)
+                quiz = nil
+                return
+            }
+        }
         if q.state.phase != .gameOver {
             q.suspend()
             quizSuspended = q
@@ -378,7 +387,11 @@ extension HostController {
         playback.normalization = settings.playback.normalizeLoudness ? await loudnessGain(record, stems: true) : 1
         quiz?.beginRound(blank: plan, lyrics: lyrics, language: quizLanguage)
         syncMicEngine()
-        do { try playback.play(from: plan.playFrom) } catch { lastError = "Audio output error: \(error.localizedDescription)" }
+        do { try playback.play(from: plan.playFrom) } catch {
+            lastError = "Audio output error: \(error.localizedDescription)"
+            logError("quiz play: \(error.localizedDescription)")
+        }
+        if let r = playback.lastRepair { logError("song chain repaired: \(r)"); playback.lastRepair = nil }
         quizSetClock(running: true)
         scheduleBroadcast()
         let before = lyrics.lines.indices.contains(plan.firstLine - 1) ? lyrics.lines[plan.firstLine - 1].start : plan.startTime - 4
@@ -406,6 +419,8 @@ extension HostController {
     func quizStopOnBlank() async {
         quiz?.stop()
         quizSound("quiz-stop")
+        // Each tablet starts the round with its own empty answer, not the last round's words.
+        for id in quiz?.state.currentPlayerIDs ?? [] { quizSendTranscript(id, force: true) }
         scheduleBroadcast()
         let tape = settings.quiz.tapeStop
         await playback.haltSong(tape: tape, duration: tape ? 0.4 : 0.3)
@@ -516,6 +531,9 @@ extension HostController {
         let next = q.next()
         quiz = q
         saveQuizRounds(logs, q)
+        var snapshot = q
+        snapshot.suspend()
+        saveQuizSnapshot(snapshot)
         scheduleBroadcast()
         quizRun { [weak self] in await self?.quizAdvance(next) }
     }
@@ -549,6 +567,7 @@ extension HostController {
         guard quiz?.state.guesses[id]?.locked == false else { return }
         quiz?.lock(id)
         quizListeners[id]?.mute()
+        quizSendTranscript(id, force: true)
         quizSound("quiz-lock")
         scheduleBroadcast()
     }
