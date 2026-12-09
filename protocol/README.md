@@ -36,7 +36,7 @@ Every message is `{"type": "...", "data": {...}}`.
 
 The pad sends `{"type":"auth","data":{"token":"..."}}` first. The Mac answers `hello` then a full `state`.
 
-Mac to pad: `hello`, `state` (full `LiveState` on every change), `position` (`positionMs`, `at`, `lineIndex`, once a second while playing), `progress` (separation progress per song), `youreUp` (`songsAway`, `entryID`, `singerID`), `toast`, `error`.
+Mac to pad: `hello`, `state` (full `LiveState` on every change), `position` (`positionMs`, `at`, `lineIndex`, once a second while playing), `progress` (separation progress per song), `youreUp` (`songsAway`, `entryID`, `singerID`), `toast`, `error`, `meter` (`levels`, `sources` by mic source id, 8 times a second while a mic is on), `livePitch` (8 times a second while someone sings: `points`, `score`, and `voices` with `id`, `name`, `emoji`, `colorHex`, `points`, `score` for each singer while several mics sing; points are `[time, midi, onTarget 0/1]` and cover the last 0.4 s, so a screen replaces what overlaps and keeps the last 6 s). `MicSource.colorHex` is that mic's colour on the TV guide.
 
 Pad to Mac: `enqueue` (`songID`, `singerIDs`, `playNext`), `remove` (`entryID`), `move` (`entryID`, `toIndex`), `transport` (`command`: play, pause, skip, restart, stop), `seek` (`positionMs`), `setGuideVocal` (`value` 0 to 1), `updateSettings` (a whole `SingSettings`), `ping`.
 
