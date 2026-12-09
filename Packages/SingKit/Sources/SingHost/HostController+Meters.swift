@@ -76,8 +76,9 @@ extension HostController {
     public var micSources: [MicSource] {
         var out: [MicSource] = []
         let p = settings.playback
+        let colors = voiceColorMap
         func source(_ id: String, _ name: String, _ kind: String, _ pad: String? = nil) -> MicSource {
-            MicSource(id: id, name: name, kind: kind, padID: pad, gain: volume(of: id), muted: p.mutedMicSources.contains(id))
+            MicSource(id: id, name: name, kind: kind, padID: pad, gain: volume(of: id), muted: p.mutedMicSources.contains(id), colorHex: colors[id])
         }
         if p.micEnabled, mic.isRunning, mic.usesMacMic {
             if separateInputs {

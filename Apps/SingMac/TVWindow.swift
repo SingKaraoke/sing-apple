@@ -158,6 +158,7 @@ struct TVRootView: View {
         model.videoURL = host.tvVideoURL
         model.meters = { [host] in host.nowPlaying.state == .playing ? host.micLevels : [] }
         model.live = { [host] in (host.livePoints, host.liveScore) }
+        model.voices = { [host] in host.liveVoices }
         return model
     }
 

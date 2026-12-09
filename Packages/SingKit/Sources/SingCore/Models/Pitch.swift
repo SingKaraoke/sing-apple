@@ -157,6 +157,65 @@ public struct PitchTrack: Codable, Sendable, Hashable {
         return t
     }
 
+    /// The TV version of a syllable track: a few syllables in a row share one bar, flat or sloped, that follows
+    /// the melody's trend instead of every syllable. Notes far off their neighbours (tracker slips) are pulled back first.
+    public func trend(maxNotes: Int = 4, tolerance: Float = 1.6, phraseGap: TimeInterval = 0.35) -> PitchTrack {
+        var src = notes
+        for i in src.indices {
+            let around = src[max(0, i - 3)...min(src.count - 1, i + 3)].enumerated().filter { $0.offset != min(i, 3) }.map { ($0.element.midi + $0.element.finalMidi) / 2 }.sorted()
+            guard around.count >= 2 else { continue }
+            let median = around[around.count / 2]
+            let mid = (src[i].midi + src[i].finalMidi) / 2
+            guard abs(mid - median) > 6 else { continue }
+            var shift = Self.foldOctave(mid, toward: median) - mid
+            if abs(mid + shift - median) > 6 { shift = median - mid }
+            src[i].midi += shift
+            src[i].endMidi = src[i].endMidi.map { $0 + shift }
+        }
+        func fit(_ g: [PitchNote]) -> (a: Float, b: Float, worst: Float) {
+            var sw = 0.0, st = 0.0, sm = 0.0, stt = 0.0, stm = 0.0
+            for n in g {
+                let w = max(n.end - n.start, 0.02), t = (n.start + n.end) / 2, m = Double(n.midi + n.finalMidi) / 2
+                sw += w; st += w * t; sm += w * m; stt += w * t * t; stm += w * t * m
+            }
+            let den = sw * stt - st * st
+            let b = abs(den) < 1e-9 ? 0 : (sw * stm - st * sm) / den
+            let a = (sm - b * st) / sw
+            let worst = g.map { n -> Float in
+                let t = (n.start + n.end) / 2
+                return abs(Float(a + b * t) - (n.midi + n.finalMidi) / 2)
+            }.max() ?? 0
+            return (Float(a), Float(b), worst)
+        }
+        var groups: [[PitchNote]] = []
+        for n in src {
+            if var g = groups.last, let last = g.last, n.start - last.end < phraseGap, (last.guess ?? false) == (n.guess ?? false), g.count < maxNotes {
+                g.append(n)
+                if fit(g).worst <= tolerance {
+                    groups[groups.count - 1] = g
+                    continue
+                }
+            }
+            groups.append([n])
+        }
+        var out: [PitchNote] = []
+        for g in groups {
+            let start = g[0].start, end = g[g.count - 1].end
+            let f = fit(g)
+            let m0 = f.a + f.b * Float(start), m1 = f.a + f.b * Float(end)
+            if g.count > 1, abs(m1 - m0) >= 1.5 {
+                out.append(PitchNote(start: start, end: end, midi: m0, endMidi: m1, guess: g[0].guess))
+            } else {
+                out.append(PitchNote(start: start, end: end, midi: ((m0 + m1) / 2).rounded(), guess: g[0].guess))
+            }
+        }
+        var t = PitchTrack(version: version, notes: out)
+        t.low = low
+        t.high = high
+        t.lyricsKey = lyricsKey
+        return t
+    }
+
     /// A calmer version for display: close notes merge into longer bars that follow the melody's trend.
     public func simplified(maxGap: TimeInterval = 0.3, tolerance: Float = 2.5, minLength: TimeInterval = 0.45) -> PitchTrack {
         var merged: [PitchNote] = []

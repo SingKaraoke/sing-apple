@@ -62,6 +62,11 @@ final class PadModel {
     }
     @ObservationIgnored let phoneMic = PhoneMicSender()
     var phoneMicOn = false
+    /// This device's color on the TV pitch guide while several mics sing.
+    var phoneMicColor: String? {
+        guard phoneMicOn, let id = saved?.padID else { return nil }
+        return state.micSources?.first { $0.id == "phone-\(id)" }?.colorHex
+    }
 
     /// Uses this device as a wireless mic through the Mac's speakers.
     func togglePhoneMic() {
@@ -75,7 +80,7 @@ final class PadModel {
             guard await AVAudioApplication.requestRecordPermission() else { toast = "Allow the microphone in Settings first"; return }
             do {
                 guard let client, let host = saved?.endpoint.host else { return }
-                let session = try await client.startPhoneMic()
+                let session = try await client.startPhoneMic(PhoneMicStart(singerID: currentSingerID))
                 try phoneMic.start(host: host, session: session)
                 phoneMicOn = true
                 toast = "This device is now a mic. Hold it close and away from the speakers."

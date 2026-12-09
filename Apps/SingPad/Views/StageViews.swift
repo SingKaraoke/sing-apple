@@ -429,6 +429,7 @@ struct MixerSheet: View {
                     Toggle(isOn: Binding(get: { model.phoneMicOn }, set: { _ in model.togglePhoneMic() })) {
                         Label("Use this device as a mic", systemImage: "iphone.radiowaves.left.and.right")
                     }
+                    PhoneMicColorRow(hex: model.phoneMicColor)
                 } footer: { Text("Experimental: your voice goes to the Mac over Wi-Fi with a small delay. Use headphones off and keep away from the speakers.") }
                 MicSettingsSection(playback: Binding(get: { model.state.settings.playback }, set: { v in model.updateSettings { $0.playback = v } }), channels: max(1, model.meters.count))
                 Section("Next songs") {
@@ -499,5 +500,21 @@ struct HumButton: View {
         defer { busy = false }
         guard let data = try? Data(contentsOf: url), let client = model.client else { return }
         do { onResult(try await client.humSearch(data)) } catch { model.toast = error.localizedDescription }
+    }
+}
+
+/// Shows the color this device's voice has on the TV, so each singer finds their own line.
+struct PhoneMicColorRow: View {
+    var hex: String?
+
+    var body: some View {
+        if let hex {
+            HStack(spacing: 10) {
+                Circle().fill(Color(hex: hex)).frame(width: 16, height: 16)
+                Text("Your line on the TV pitch guide")
+                    .foregroundStyle(Color(hex: hex))
+                    .fontWeight(.semibold)
+            }
+        }
     }
 }
