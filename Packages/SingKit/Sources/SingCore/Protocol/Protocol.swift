@@ -178,6 +178,12 @@ public struct LiveState: Codable, Sendable, Hashable {
     public var micSources: [MicSource]? = nil
     /// Separation progress keyed by song id as a string, so JSON keeps an object.
     public var preparingByID: [String: Double]
+    /// nil until someone picks karaoke or the quiz at launch; pads that predate it read it as karaoke.
+    public var mode: AppMode? = nil
+    /// The quiz in progress (or suspended), when there is one.
+    public var quiz: QuizState? = nil
+    /// A suspended quiz game that "Reprendre la partie" picks up.
+    public var quizResumable: Bool? = nil
 
     public var preparing: [SongID: Double] {
         Dictionary(uniqueKeysWithValues: preparingByID.compactMap { k, v in SongID(k).map { ($0, v) } })
@@ -222,6 +228,8 @@ public enum ServerMessage: Sendable {
     case meter(Meter)
     /// The live pitch lines on the TV guide, several times a second while someone sings.
     case livePitch(LivePitchFrame)
+    /// What the recognizer hears a quiz player answer, up to 8 times a second.
+    case quizTranscript(QuizTranscript)
 
     public struct Hello: Codable, Sendable { public var server: ServerInfo; public var role: PadRole; public var padID: String
         public init(server: ServerInfo, role: PadRole, padID: String) { self.server = server; self.role = role; self.padID = padID } }
@@ -254,6 +262,7 @@ extension ServerMessage: Codable {
         case "error": self = .error(try c.decode(ErrorBody.self, forKey: .data))
         case "meter": self = .meter(try c.decode(Meter.self, forKey: .data))
         case "livePitch": self = .livePitch(try c.decode(LivePitchFrame.self, forKey: .data))
+        case "quizTranscript": self = .quizTranscript(try c.decode(QuizTranscript.self, forKey: .data))
         case let other: throw DecodingError.dataCorruptedError(forKey: .type, in: c, debugDescription: "unknown type \(other)")
         }
     }
@@ -270,6 +279,7 @@ extension ServerMessage: Codable {
         case .error(let v): try c.encode("error", forKey: .type); try c.encode(v, forKey: .data)
         case .meter(let v): try c.encode("meter", forKey: .type); try c.encode(v, forKey: .data)
         case .livePitch(let v): try c.encode("livePitch", forKey: .type); try c.encode(v, forKey: .data)
+        case .quizTranscript(let v): try c.encode("quizTranscript", forKey: .type); try c.encode(v, forKey: .data)
         }
     }
 }
@@ -303,6 +313,39 @@ public enum ClientMessage: Sendable {
     /// Battery level from 0 to 1, sent by pads now and then.
     case deviceStatus(battery: Double?)
     case ping
+    case setMode(AppMode)
+    case quizStart(QuizSetup)
+    case quizResume
+    case quizChooseTheme(themeID: String)
+    /// `playerID` is optional everywhere: a pad bound to one player answers for it.
+    case quizGuess(Quiz.Guess)
+    case quizEditWord(Quiz.EditWord)
+    case quizResing(playerID: String?)
+    case quizLock(playerID: String?)
+    case quizJoker(Quiz.Joker)
+    case quizFinale(play: Bool)
+    case quizOverride(Quiz.Override)
+    case quizControl(QuizCommand)
+    /// A tablet takes a player that has none yet.
+    case quizClaim(playerID: String)
+
+    public enum Quiz {
+        public struct Guess: Codable, Sendable, Hashable { public var words: [String]; public var playerID: String?
+            public init(words: [String], playerID: String? = nil) { self.words = words; self.playerID = playerID } }
+        public struct EditWord: Codable, Sendable, Hashable { public var index: Int; public var text: String; public var playerID: String?
+            public init(index: Int, text: String, playerID: String? = nil) { self.index = index; self.text = text; self.playerID = playerID } }
+        public struct Joker: Codable, Sendable, Hashable { public var kind: QuizJokerKind; public var playerID: String?
+            public init(kind: QuizJokerKind, playerID: String? = nil) { self.kind = kind; self.playerID = playerID } }
+        public struct Override: Codable, Sendable, Hashable { public var playerID: String; public var index: Int; public var correct: Bool
+            public init(playerID: String, index: Int, correct: Bool) { self.playerID = playerID; self.index = index; self.correct = correct } }
+        struct Mode: Codable { var mode: AppMode }
+        struct Theme: Codable { var themeID: String }
+        struct Player: Codable { var playerID: String? }
+        struct Claim: Codable { var playerID: String }
+        struct Finale: Codable { var play: Bool }
+        struct Control: Codable { var command: QuizCommand }
+        struct Empty: Codable {}
+    }
 
     public struct Enqueue: Codable, Sendable { public var songID: SongID; public var singerIDs: [SingerID]; public var playNext: Bool; public var battle: Bool?
         public init(songID: SongID, singerIDs: [SingerID], playNext: Bool = false, battle: Bool? = nil) { self.songID = songID; self.singerIDs = singerIDs; self.playNext = playNext; self.battle = battle } }
@@ -346,6 +389,19 @@ extension ClientMessage: Codable {
         case "setLoop": self = .setLoop(try c.decode(Loop.self, forKey: .data))
         case "deviceStatus": self = .deviceStatus(battery: try c.decode(Status.self, forKey: .data).battery)
         case "ping": self = .ping
+        case "setMode": self = .setMode(try c.decode(Quiz.Mode.self, forKey: .data).mode)
+        case "quizStart": self = .quizStart(try c.decode(QuizSetup.self, forKey: .data))
+        case "quizResume": self = .quizResume
+        case "quizChooseTheme": self = .quizChooseTheme(themeID: try c.decode(Quiz.Theme.self, forKey: .data).themeID)
+        case "quizGuess": self = .quizGuess(try c.decode(Quiz.Guess.self, forKey: .data))
+        case "quizEditWord": self = .quizEditWord(try c.decode(Quiz.EditWord.self, forKey: .data))
+        case "quizResing": self = .quizResing(playerID: (try? c.decode(Quiz.Player.self, forKey: .data))?.playerID)
+        case "quizLock": self = .quizLock(playerID: (try? c.decode(Quiz.Player.self, forKey: .data))?.playerID)
+        case "quizJoker": self = .quizJoker(try c.decode(Quiz.Joker.self, forKey: .data))
+        case "quizFinale": self = .quizFinale(play: try c.decode(Quiz.Finale.self, forKey: .data).play)
+        case "quizOverride": self = .quizOverride(try c.decode(Quiz.Override.self, forKey: .data))
+        case "quizControl": self = .quizControl(try c.decode(Quiz.Control.self, forKey: .data).command)
+        case "quizClaim": self = .quizClaim(playerID: try c.decode(Quiz.Claim.self, forKey: .data).playerID)
         case let other: throw DecodingError.dataCorruptedError(forKey: .type, in: c, debugDescription: "unknown type \(other)")
         }
     }
@@ -370,6 +426,19 @@ extension ClientMessage: Codable {
         case .setLoop(let v): try c.encode("setLoop", forKey: .type); try c.encode(v, forKey: .data)
         case .deviceStatus(let b): try c.encode("deviceStatus", forKey: .type); try c.encode(Status(battery: b), forKey: .data)
         case .ping: try c.encode("ping", forKey: .type)
+        case .setMode(let m): try c.encode("setMode", forKey: .type); try c.encode(Quiz.Mode(mode: m), forKey: .data)
+        case .quizStart(let v): try c.encode("quizStart", forKey: .type); try c.encode(v, forKey: .data)
+        case .quizResume: try c.encode("quizResume", forKey: .type); try c.encode(Quiz.Empty(), forKey: .data)
+        case .quizChooseTheme(let id): try c.encode("quizChooseTheme", forKey: .type); try c.encode(Quiz.Theme(themeID: id), forKey: .data)
+        case .quizGuess(let v): try c.encode("quizGuess", forKey: .type); try c.encode(v, forKey: .data)
+        case .quizEditWord(let v): try c.encode("quizEditWord", forKey: .type); try c.encode(v, forKey: .data)
+        case .quizResing(let p): try c.encode("quizResing", forKey: .type); try c.encode(Quiz.Player(playerID: p), forKey: .data)
+        case .quizLock(let p): try c.encode("quizLock", forKey: .type); try c.encode(Quiz.Player(playerID: p), forKey: .data)
+        case .quizJoker(let v): try c.encode("quizJoker", forKey: .type); try c.encode(v, forKey: .data)
+        case .quizFinale(let play): try c.encode("quizFinale", forKey: .type); try c.encode(Quiz.Finale(play: play), forKey: .data)
+        case .quizOverride(let v): try c.encode("quizOverride", forKey: .type); try c.encode(v, forKey: .data)
+        case .quizControl(let v): try c.encode("quizControl", forKey: .type); try c.encode(Quiz.Control(command: v), forKey: .data)
+        case .quizClaim(let id): try c.encode("quizClaim", forKey: .type); try c.encode(Quiz.Claim(playerID: id), forKey: .data)
         }
     }
 }

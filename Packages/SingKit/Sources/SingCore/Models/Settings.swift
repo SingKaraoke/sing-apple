@@ -11,6 +11,8 @@ public struct SingSettings: Codable, Sendable, Hashable {
     public var system = SystemSettings()
     public var network = NetworkSettings()
     public var privacy = PrivacySettings()
+    /// The "La Suite !" lyrics quiz.
+    public var quiz = QuizSettings()
     /// Who may change each section: "guests", "hosts" (default) or "mac".
     public var locks: [String: String] = [:]
 
@@ -27,6 +29,7 @@ public struct SingSettings: Codable, Sendable, Hashable {
         system = (try? c.decode(SystemSettings.self, forKey: .system)) ?? SystemSettings()
         network = (try? c.decode(NetworkSettings.self, forKey: .network)) ?? NetworkSettings()
         privacy = (try? c.decode(PrivacySettings.self, forKey: .privacy)) ?? PrivacySettings()
+        quiz = (try? c.decode(QuizSettings.self, forKey: .quiz)) ?? QuizSettings()
         locks = (try? c.decode([String: String].self, forKey: .locks)) ?? [:]
     }
 }
@@ -328,6 +331,10 @@ public struct SystemSettings: Codable, Sendable, Hashable {
     public var maintenanceHour: Int? = 4
     /// Fill missing year, genre and artwork from MusicBrainz and the Cover Art Archive.
     public var musicBrainz = true
+    /// Every screen asks "karaoke or quiz?" when Sing! opens; otherwise `lastMode` is used.
+    public var askModeAtLaunch = true
+    /// The mode chosen last, as an `AppMode` raw value.
+    public var lastMode = AppMode.karaoke.rawValue
 
     public init() {}
 
@@ -340,9 +347,11 @@ public struct SystemSettings: Codable, Sendable, Hashable {
         restAfterMinutes = v(.restAfterMinutes, d.restAfterMinutes)
         maintenanceHour = c.contains(.maintenanceHour) ? (try? c.decodeIfPresent(Int.self, forKey: .maintenanceHour)) ?? nil : d.maintenanceHour
         musicBrainz = v(.musicBrainz, d.musicBrainz)
+        askModeAtLaunch = v(.askModeAtLaunch, d.askModeAtLaunch)
+        lastMode = v(.lastMode, d.lastMode)
     }
 
-    enum CodingKeys: String, CodingKey { case processLibraryInBackground, pauseProcessingWhileSinging, restAfterMinutes, maintenanceHour, musicBrainz }
+    enum CodingKeys: String, CodingKey { case processLibraryInBackground, pauseProcessingWhileSinging, restAfterMinutes, maintenanceHour, musicBrainz, askModeAtLaunch, lastMode }
 
     /// Writes `maintenanceHour` even when it is off, as null: a missing key means "the default hour".
     public func encode(to encoder: Encoder) throws {
@@ -352,6 +361,8 @@ public struct SystemSettings: Codable, Sendable, Hashable {
         try c.encode(restAfterMinutes, forKey: .restAfterMinutes)
         if let h = maintenanceHour { try c.encode(h, forKey: .maintenanceHour) } else { try c.encodeNil(forKey: .maintenanceHour) }
         try c.encode(musicBrainz, forKey: .musicBrainz)
+        try c.encode(askModeAtLaunch, forKey: .askModeAtLaunch)
+        try c.encode(lastMode, forKey: .lastMode)
     }
 }
 
