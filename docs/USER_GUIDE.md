@@ -32,26 +32,7 @@ Pick who you are (or create your profile) so your songs, stats and suggestions f
 - **Teleprompter** (Now Playing, on a pad or phone) shows the lyrics full screen on the device in your hand.
 - **Use this device as a mic** (Settings) turns a phone into a wireless mic. It is experimental: keep it away from the speakers.
 
-## 4. La Suite ! (lyrics quiz)
-
-Sing! has a second mode: **La Suite !**, a quiz where the music stops and you sing what comes next. It is our own game, inspired by TV lyrics quiz shows.
-
-- **Choosing the mode**: when Sing! opens, the TV, the Mac and every tablet ask "Karaoké or La Suite !"; the first choice counts for everyone. Switch any time from the mode menu at the top of the tablets, the mode control in the Mac's toolbar, or ⌘⇧M. Settings, La Suite ! can skip the question and reopen the last mode. Leaving a game in the middle keeps it: "Reprendre" picks it up later. The karaoke queue is not touched.
-- **Games**:
-  - *Le Parcours*: one player or a team climbs five levels (10 to 50 points). At each level the player picks one of two themes on their tablet, the song is revealed, and the music stops on a blank. All the words right wins the level. At the end, *Quitte ou double*: keep the score, or play a last, longer blank to double it (or lose half).
-  - *Le Duel*: two players on the same song, taking turns on blanks that grow longer (3, 4, 5 words…). The first to be right when the other is wrong wins and holds the title until someone beats them.
-  - *Tous ensemble*: everyone answers the same blank in secret on their own tablet, then the answers are revealed together.
-  - *Entraînement*: no points, unlimited jokers, any song you pick.
-- **Answering**: when the music stops, sing the missing words (a cappella) into your tablet or the mic. They appear in the boxes as you sing. Tap a box to type or fix a word, "Rechanter" to start over, "Effacer" to clear. Hold "Je valide" to lock your answer. The TV shows your answer live (Settings can hide it).
-- **Jokers** (one each per game by default): *Deux mots* fills two words, *Initiales* shows the first letter of each word, *Réécoute* replays the music before the blank.
-- **Reveal**: the words flip one by one, green when right, orange when wrong with the right word under it. Then the song carries on with the original voice so everyone hears the rest.
-- **The host** can pause, skip, replay or end a round from the Mac (La Suite ! in the sidebar) or a host tablet. As referee, tap a word after the reveal to change its verdict when the recognition misheard.
-- **Players on other tablets**: in a duel or Tous ensemble, the other players open Sing! on their tablet and tap "C'est moi". Each tablet becomes its player's mic.
-- **Songs**: the quiz uses songs that are ready (voice separated), last more than two minutes and have lyrics timed word by word. The more songs are prepared, the better the themes.
-- **Speech recognition** runs on the Mac with Apple's on-device dictation, no internet needed once the language is downloaded. The first game in a language downloads it (the TV shows the progress). Without it, players type their answers.
-- **Stats**: best score, words right, longest streak and favourite themes are on the quiz home of the tablets and in the Mac's La Suite ! pane. Quiz games do not count as karaoke plays.
-
-## 5. Host controls
+## 4. Host controls
 
 From the Mac or a host pad:
 
@@ -62,7 +43,7 @@ From the Mac or a host pad:
 - **Song settings** (Library, right click): lyric timing, guide vocal, key, tempo, hide in family mode, keep stems. Edit Lyric Timing opens the sync editor: play the song and press Space as each line starts.
 - **Wrong lyrics**: report them from a pad; the Mac sets them aside and looks again.
 
-## 6. Owner area
+## 5. Owner area
 
 Settings, Owner sets an owner PIN. Host pads then need it for:
 
@@ -74,7 +55,7 @@ Settings, Owner sets an owner PIN. Host pads then need it for:
 
 Five wrong PINs lock a device out for a while.
 
-## 7. Keeping it healthy
+## 6. Keeping it healthy
 
 - **Backups**: the history, singers, favorites and settings are backed up every day; the last seven are kept. Settings, Backups also exports a copy.
 - **Clap test**: Settings, Upkeep and tools, Run the clap test measures the room's delay so scores and recordings line up.
@@ -82,6 +63,6 @@ Five wrong PINs lock a device out for a while.
 - **Erase everything** keeps your music files and starts over.
 - **Logs**: crash and error logs stay on the Mac, under Show logs.
 
-## 8. Optional: your own lyrics server
+## 7. Optional: your own lyrics server
 
 Sing! is complete on its own. If you run the Sing lyrics backend (see `sing-lyrics-infra/docs/SELF_HOSTING.md`), turn on "Sing lyrics database" in Settings, Lyrics sources and give its address. "Share AI-synced and fixed lyrics" then sends songs timed by the Mac to it, signed with the Mac's own key.
