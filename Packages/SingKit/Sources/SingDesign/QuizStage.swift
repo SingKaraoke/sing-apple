@@ -993,7 +993,9 @@ struct QuizGameOver: View {
 
     var body: some View {
         let winners = (q.winnerIDs ?? []).compactMap { q.player($0) }
-        let lead = winners.first ?? q.players.max { (q.scores[$0.id] ?? 0) < (q.scores[$1.id] ?? 0) }
+        let top = q.players.map { q.scores[$0.id] ?? 0 }.max() ?? 0
+        let leaders = q.players.filter { (q.scores[$0.id] ?? 0) == top }
+        let lead = winners.first ?? (top > 0 && leaders.count == 1 ? leaders.first : nil)
         let total = lead.map { q.scores[$0.id] ?? 0 } ?? 0
         let count = Int((Double(total) * ScoreShow.easeOut((age - 0.8) / 2)).rounded())
         let colors = winners.map { QuizLook.color($0.colorHex) } + [QuizLook.gold, QuizLook.amber]
@@ -1012,6 +1014,10 @@ struct QuizGameOver: View {
                     }
                     .font(.system(size: 64 * scale, weight: .heavy, design: .rounded))
                     .opacity(ScoreShow.appear(age, at: 0.3))
+                } else {
+                    Text(q.players.count > 1 && top > 0 ? "Égalité !" : "Partie terminée")
+                        .font(.system(size: 64 * scale, weight: .heavy, design: .rounded))
+                        .opacity(ScoreShow.appear(age, at: 0.3))
                 }
                 if !q.practice {
                     Text("\(count)")
