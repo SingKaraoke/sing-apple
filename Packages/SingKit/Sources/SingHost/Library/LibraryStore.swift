@@ -148,7 +148,14 @@ public final class LibraryStore: Sendable {
                 request = request.filter(sql: "id IN (SELECT songId FROM rating WHERE favorite = 1 AND singerId = ?)", arguments: [fav])
             }
             guard !q.isEmpty else {
-                return try request.order(Column("artist"), Column("title")).limit(limit).fetchAll(db)
+                switch filters.sort {
+                case .mostSung: request = request.order(sql: "(SELECT COUNT(*) FROM play p WHERE p.songId = song.id AND p.skipped = 0) DESC, title")
+                case .recent: request = request.order(Column("addedAt").desc)
+                case .duration: request = request.order(Column("durationMs"))
+                case .alpha: request = request.order(Column("title"), Column("artist"))
+                case .relevance, nil: request = request.order(Column("artist"), Column("title"))
+                }
+                return try request.limit(limit).fetchAll(db)
             }
             var hits: [SongRecord] = []
             if let pattern = FTS5Pattern(matchingAllPrefixesIn: q) {
@@ -162,9 +169,60 @@ public final class LibraryStore: Sendable {
                 let fuzzy = Fuzzy.rank(all, query: q) { "\($0.title) \($0.artist) \($0.album ?? "")" }
                 for s in fuzzy where !hits.contains(where: { $0.id == s.id }) { hits.append(s) }
             }
+            switch filters.sort {
+            case .mostSung:
+                let counts = try Self.counts(db)
+                hits.sort { (counts[$0.id ?? 0] ?? 0) > (counts[$1.id ?? 0] ?? 0) }
+            case .recent: hits.sort { $0.addedAt > $1.addedAt }
+            case .alpha: hits.sort { $0.title.localizedCaseInsensitiveCompare($1.title) == .orderedAscending }
+            case .duration: hits.sort { $0.durationMs < $1.durationMs }
+            case .relevance, nil: break
+            }
             return Array(hits.prefix(limit))
         }
         return songs
+    }
+
+    static func counts(_ db: Database) throws -> [SongID: Int] {
+        Dictionary(uniqueKeysWithValues: try Row.fetchAll(db, sql: "SELECT songId, COUNT(*) AS n FROM play WHERE songId IS NOT NULL AND skipped = 0 GROUP BY songId").map { ($0["songId"] as Int64, $0["n"] as Int) })
+    }
+
+    /// One browsing shelf. [since] bounds "tonight"; [singer] is needed for favorites and wishes.
+    public func shelf(_ kind: ShelfKind, singer: SingerID?, since: Date, limit: Int = 20, now: Date = .now) async throws -> [SongRecord] {
+        try await db.writer.read { db in
+            func ids(_ sql: String, _ args: StatementArguments = []) throws -> [SongRecord] {
+                let ids = try Int64.fetchAll(db, sql: sql + " LIMIT \(limit)", arguments: args)
+                let found = Dictionary(uniqueKeysWithValues: try SongRecord.filter(ids.contains(Column("id"))).fetchAll(db).compactMap { r in r.id.map { ($0, r) } })
+                return ids.compactMap { found[$0] }.filter { !$0.missing }
+            }
+            let ranked = "SELECT p.songId FROM play p WHERE p.songId IS NOT NULL AND p.skipped = 0"
+            let yearStart = Calendar.current.date(from: Calendar.current.dateComponents([.year], from: now)) ?? now
+            switch kind {
+            case .mostSung: return try ids(ranked + " GROUP BY p.songId ORDER BY COUNT(*) DESC, MAX(p.startedAt) DESC")
+            case .tonight: return try ids(ranked + " AND p.startedAt >= ? GROUP BY p.songId ORDER BY COUNT(*) DESC, MAX(p.startedAt) DESC", [since])
+            case .year: return try ids(ranked + " AND p.startedAt >= ? GROUP BY p.songId ORDER BY COUNT(*) DESC", [yearStart])
+            case .favorites:
+                guard let singer else { return [] }
+                return try ids("SELECT songId FROM rating WHERE favorite = 1 AND singerId = ? ORDER BY songId DESC", [singer])
+            case .everyoneFavorites: return try ids("SELECT songId FROM rating WHERE favorite = 1 GROUP BY songId ORDER BY COUNT(*) DESC")
+            case .wishes:
+                guard let singer else { return [] }
+                return try ids("SELECT songId FROM wish WHERE singerId = ? ORDER BY addedAt DESC", [singer])
+            case .duets: return try ids("SELECT id FROM song WHERE isDuet = 1 AND missing = 0 ORDER BY (SELECT COUNT(*) FROM play p WHERE p.songId = song.id) DESC, title")
+            case .recent: return try ids("SELECT id FROM song WHERE missing = 0 ORDER BY addedAt DESC")
+            case .ready: return try ids("SELECT id FROM song WHERE readiness = ? AND missing = 0 ORDER BY COALESCE(lastPlayedAt, addedAt) DESC", [Readiness.ready.rawValue])
+            case .neverSung: return try ids("SELECT id FROM song WHERE missing = 0 AND id NOT IN (SELECT songId FROM play WHERE songId IS NOT NULL) ORDER BY readiness = ? DESC, RANDOM()", [Readiness.ready.rawValue])
+            }
+        }
+    }
+
+    /// Genres and decades present in the library, largest first for genres and in order for decades.
+    public func tiles() async throws -> (genres: [RankedName], decades: [RankedName]) {
+        try await db.writer.read { db in
+            let genres = try Row.fetchAll(db, sql: "SELECT genre, COUNT(*) n FROM song WHERE genre IS NOT NULL AND genre != '' AND missing = 0 GROUP BY genre ORDER BY n DESC LIMIT 24").map { RankedName(name: $0["genre"], count: $0["n"]) }
+            let decades = try Row.fetchAll(db, sql: "SELECT (year / 10) * 10 d, COUNT(*) n FROM song WHERE year IS NOT NULL AND year > 1900 AND missing = 0 GROUP BY d ORDER BY d").map { RankedName(name: "\($0["d"] as Int)", count: $0["n"]) }
+            return (genres, decades)
+        }
     }
 }
 

@@ -14,6 +14,7 @@ public protocol HostAPI: AnyObject, Sendable {
     func pair(_ request: PairRequest) async throws -> PairResponse
     func authenticate(token: String) async -> PadIdentity?
     func search(_ q: String, filters: SearchFilters) async throws -> SearchResponse
+    func browse(singer: SingerID?, only: ShelfKind?, limit: Int) async throws -> BrowseResponse
     func artwork(songID: SongID) async -> Data?
     func lyrics(songID: SongID, translateTo: String?) async -> Lyrics?
     func translationLanguages() async -> [TranslationLanguage]
@@ -268,8 +269,12 @@ public final class SingServer: Sendable {
                 return json(await api.liveState())
             case ("GET", ["songs"]):
                 let q = req.query
-                let filters = SearchFilters(readyOnly: q["ready"] == "1", duetOnly: q["duet"] == "1", decade: q["decade"].flatMap { Int($0) }, genre: q["genre"], language: q["language"], favoritesOf: q["favorites"].flatMap { Int64($0) })
+                var filters = SearchFilters(readyOnly: q["ready"] == "1", duetOnly: q["duet"] == "1", decade: q["decade"].flatMap { Int($0) }, genre: q["genre"], language: q["language"], favoritesOf: q["favorites"].flatMap { Int64($0) })
+                filters.sort = q["sort"].flatMap(SearchSort.init(rawValue:))
                 return json(try await api.search(q["q"] ?? "", filters: filters))
+            case ("GET", ["browse"]):
+                let q = req.query
+                return json(try await api.browse(singer: q["singer"].flatMap { Int64($0) }, only: q["shelf"].flatMap(ShelfKind.init(rawValue:)), limit: min(q["limit"].flatMap { Int($0) } ?? 20, 300)))
             case ("GET", let p) where p.count == 3 && p[0] == "songs" && p[2] == "artwork":
                 guard let id = Int64(p[1]), let data = await api.artwork(songID: id) else { return error(404, "notFound", "No artwork") }
                 return HTTPResponse(contentType: "image/jpeg", body: data, extraHeaders: ["Cache-Control": "max-age=86400"])

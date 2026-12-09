@@ -1192,6 +1192,18 @@ public final class HostController: HostAPI {
         return SearchResponse(songs: mapped, total: mapped.count, catalog: catalog)
     }
 
+    public func browse(singer: SingerID?, only: ShelfKind? = nil, limit: Int = 20) async throws -> BrowseResponse {
+        let since = session.map(\.startedAt) ?? Date.now.addingTimeInterval(-12 * 3600)
+        var shelves: [Shelf] = []
+        for kind in only.map({ [$0] }) ?? ShelfKind.allCases {
+            let songs = try await library.shelf(kind, singer: singer, since: since, limit: limit).map { summary($0) }.filter { !familyHidden($0) }
+            if !songs.isEmpty { shelves.append(Shelf(kind: kind, songs: songs)) }
+        }
+        guard only == nil else { return BrowseResponse(shelves: shelves) }
+        let t = try await library.tiles()
+        return BrowseResponse(shelves: shelves, genres: t.genres, decades: t.decades)
+    }
+
     static func firstArtist(_ a: String) -> String {
         a.components(separatedBy: CharacterSet(charactersIn: ",&;")).first?.trimmingCharacters(in: .whitespaces) ?? a
     }

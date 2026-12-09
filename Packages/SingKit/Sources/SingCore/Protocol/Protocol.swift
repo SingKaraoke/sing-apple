@@ -101,6 +101,7 @@ public struct SearchFilters: Codable, Sendable, Hashable {
     public var language: String?
     /// Only songs this singer marked as favorite.
     public var favoritesOf: SingerID?
+    public var sort: SearchSort?
 
     public init(readyOnly: Bool = false, duetOnly: Bool = false, decade: Int? = nil, genre: String? = nil, language: String? = nil, favoritesOf: SingerID? = nil) {
         self.favoritesOf = favoritesOf
@@ -109,6 +110,37 @@ public struct SearchFilters: Codable, Sendable, Hashable {
         self.decade = decade
         self.genre = genre
         self.language = language
+    }
+}
+
+public enum SearchSort: String, Codable, Sendable, Hashable, CaseIterable {
+    case relevance, mostSung, alpha, recent, duration
+}
+
+/// Ways into the library before typing anything.
+public enum ShelfKind: String, Codable, Sendable, Hashable, CaseIterable {
+    case mostSung, tonight, year, favorites, everyoneFavorites, wishes, duets, recent, ready, neverSung
+}
+
+public struct Shelf: Codable, Sendable, Hashable {
+    public var kind: ShelfKind
+    public var songs: [SongSummary]
+
+    public init(kind: ShelfKind, songs: [SongSummary]) {
+        self.kind = kind
+        self.songs = songs
+    }
+}
+
+public struct BrowseResponse: Codable, Sendable, Hashable {
+    public var shelves: [Shelf]
+    public var genres: [RankedName]
+    public var decades: [RankedName]
+
+    public init(shelves: [Shelf], genres: [RankedName] = [], decades: [RankedName] = []) {
+        self.shelves = shelves
+        self.genres = genres
+        self.decades = decades
     }
 }
 
