@@ -155,9 +155,38 @@ public final class PlaybackEngine {
         return Double(startFrame + playerTime.sampleTime) / sampleRate
     }
 
+    /// What `ensureSongChain` last had to repair, for the error log.
+    public var lastRepair: String?
+
+    /// A device change can leave the song players unplugged; plug them back before playing.
+    private func ensureSongChain() {
+        let engine = self.engine
+        var broken: [String] = []
+        if engine.outputConnectionPoints(for: instrumental, outputBus: 0).isEmpty { broken.append("instrumental") }
+        if engine.outputConnectionPoints(for: vocals, outputBus: 0).isEmpty { broken.append("vocals") }
+        if engine.outputConnectionPoints(for: stemMixer, outputBus: 0).isEmpty { broken.append("stems") }
+        if engine.outputConnectionPoints(for: timePitch, outputBus: 0).isEmpty { broken.append("timePitch") }
+        guard !broken.isEmpty, let inst = instrumentalFile else { return }
+        lastRepair = broken.joined(separator: ", ")
+        let instrumental = self.instrumental, vocals = self.vocals, stemMixer = self.stemMixer, timePitch = self.timePitch, voc = vocalsFile
+        try? objc {
+            engine.stop()
+            engine.disconnectNodeOutput(instrumental)
+            engine.disconnectNodeOutput(vocals)
+            engine.disconnectNodeOutput(stemMixer)
+            engine.disconnectNodeOutput(timePitch)
+            engine.connect(stemMixer, to: timePitch, format: nil)
+            engine.connect(timePitch, to: engine.mainMixerNode, format: nil)
+            engine.connect(instrumental, to: stemMixer, format: inst.processingFormat)
+            engine.connect(vocals, to: stemMixer, format: voc?.processingFormat ?? inst.processingFormat)
+            engine.prepare()
+        }
+    }
+
     public func play(from time: TimeInterval? = nil) throws {
         guard let inst = instrumentalFile else { return }
         if let time { startFrame = AVAudioFramePosition(max(0, min(time, duration)) * sampleRate) }
+        ensureSongChain()
         if !engine.isRunning { try engine.start() }
         try? mirror?.play(from: Double(startFrame) / sampleRate)
         instrumental.stop()
@@ -239,7 +268,7 @@ extension PlaybackEngine {
                 engine.disconnectNodeOutput(bn)
                 engine.connect(jn, to: mixer, format: j.processingFormat)
                 engine.connect(bn, to: mixer, format: bedBuffer?.format ?? j.processingFormat)
-                engine.connect(mixer, to: engine.mainMixerNode, format: nil)
+                engine.connect(mixer, to: engine.mainMixerNode, fromBus: 0, toBus: engine.mainMixerNode.nextAvailableInputBus, format: nil)
             }
             if !engine.isRunning { try engine.start() }
         } catch { return }
@@ -291,7 +320,7 @@ extension PlaybackEngine {
                 engine.attach(mixer)
                 engine.attach(loop)
                 for s in shots { engine.attach(s) }
-                engine.connect(mixer, to: engine.mainMixerNode, format: nil)
+                engine.connect(mixer, to: engine.mainMixerNode, fromBus: 0, toBus: engine.mainMixerNode.nextAvailableInputBus, format: nil)
             }
         }
         if !engine.isRunning { try engine.start() }
