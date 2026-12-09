@@ -1,0 +1,942 @@
+#if os(macOS)
+import Foundation
+import GRDB
+import SingCore
+
+/// "La Suite !": runs the quiz in time on the Mac. The rules live in `QuizEngine`; this drives the music,
+/// the sounds, the recognizers and the saving, and answers the pads.
+extension HostController {
+    // MARK: Mode
+
+    /// Switches between karaoke and the quiz. Leaving a game keeps it for "Reprendre la partie".
+    public func setMode(_ m: AppMode) {
+        if settings.system.lastMode != m.rawValue { settings.system.lastMode = m.rawValue }
+        guard mode != m else { return }
+        if m == .quiz {
+            let busy = [.playing, .paused, .countdown, .preparing].contains(nowPlaying.state)
+            if busy, settings.quiz.switchAfterSong, nowPlaying.state == .playing {
+                quizSwitchPending = true
+                if mode == nil { mode = .karaoke }
+                Task { await server?.broadcast(.toast(.init(message: "La Suite ! commence après cette chanson"))) }
+                scheduleBroadcast()
+                return
+            }
+            mode = .quiz
+            if busy { Task { await fadeOutKaraoke() } }
+            playback.stopCue(fade: 0.6)
+            quizSound("quiz-theme")
+        } else {
+            quizSwitchPending = false
+            quizLeave()
+            mode = m
+        }
+        scheduleBroadcast()
+    }
+
+    /// The karaoke song fades out over 1.5 s and goes back to the top of the queue, untouched.
+    func fadeOutKaraoke() async {
+        let entry = nowPlaying.entry
+        await playback.fadeOutAndStop(1.5)
+        guard mode == .quiz else { return }
+        stopPlayback()
+        if let entry, !queue.entries.contains(where: { $0.id == entry.id }) {
+            try? queue.add(entry, playNext: true)
+            persistQueue()
+        }
+        scheduleBroadcast()
+    }
+
+    /// Called when a karaoke song ends while the quiz waits for it.
+    func quizSwitchAfterSongIfPending() {
+        guard quizSwitchPending else { return }
+        quizSwitchPending = false
+        let hold = max(7, settings.tv.resultSeconds)
+        Task {
+            try? await Task.sleep(for: .seconds(hold))
+            if self.mode != .quiz { self.setMode(.quiz) }
+        }
+    }
+
+    func quizLeave() {
+        quizTask?.cancel()
+        quizTask = nil
+        stopQuizListeners()
+        playback.stopQuizLoop(fade: 0.4)
+        if quizOwnsPlayback { playback.stop(); quizOwnsPlayback = false }
+        guard var q = quiz else { return }
+        if q.state.phase != .gameOver {
+            q.suspend()
+            quizSuspended = q
+            saveQuizSnapshot(q)
+        }
+        quiz = nil
+    }
+
+    // MARK: Pads
+
+    func handleQuiz(_ message: ClientMessage, from pad: PadIdentity) async throws {
+        let host = pad.role == .host
+        let live = host || settings.privacy.guestsControlLive
+        switch message {
+        case .setMode(let m):
+            guard live else { throw QueueError.notAllowed }
+            setMode(m)
+        case .quizStart(let setup):
+            guard live else { throw QueueError.notAllowed }
+            try await quizStart(setup, pad: pad)
+        case .quizResume:
+            guard live else { throw QueueError.notAllowed }
+            try quizResume()
+        case .quizChooseTheme(let id):
+            guard let q = quiz, q.state.phase == .board else { return }
+            guard host || q.state.currentPlayerIDs.contains(where: { q.state.player($0)?.padID == pad.padID || q.state.player($0)?.padID == nil }) else {
+                throw ErrorBody(code: "quiz", message: "C'est au joueur de choisir le thème.")
+            }
+            quizChooseTheme(id)
+        case .quizGuess(let g):
+            let id = try quizPlayer(for: pad, explicit: g.playerID)
+            quiz?.guess(id, words: g.words)
+            quizTyped(id)
+        case .quizEditWord(let e):
+            let id = try quizPlayer(for: pad, explicit: e.playerID)
+            quiz?.editWord(id, index: e.index, text: e.text)
+            quizTyped(id)
+        case .quizResing(let p):
+            let id = try quizPlayer(for: pad, explicit: p)
+            quizResing(id)
+        case .quizLock(let p):
+            if p == nil, host, quiz?.state.currentPlayerIDs.count ?? 0 > 1 || quizPlayerOrNil(for: pad) == nil {
+                quizLockAll()
+            } else {
+                quizLock(try quizPlayer(for: pad, explicit: p))
+            }
+        case .quizJoker(let j):
+            let id = try quizPlayer(for: pad, explicit: j.playerID)
+            quizJoker(id, j.kind)
+        case .quizFinale(let play):
+            guard let q = quiz, q.state.phase == .finaleOffer else { return }
+            guard host || q.state.players.first?.padID == pad.padID || q.state.players.first?.padID == nil else { throw QueueError.notAllowed }
+            quizFinale(play: play)
+        case .quizOverride(let o):
+            guard host else { throw ErrorBody(code: "quiz", message: "Seul un hôte peut arbitrer.") }
+            quizOverride(o.playerID, index: o.index, correct: o.correct)
+        case .quizControl(let c):
+            guard host || (c == .next && live) else { throw ErrorBody(code: "quiz", message: "Seul un hôte peut faire ça.") }
+            quizControl(c)
+        case .quizClaim(let id):
+            if quiz?.claim(id, padID: pad.padID) == true { scheduleBroadcast() }
+        default:
+            break
+        }
+    }
+
+    func quizPlayerOrNil(for pad: PadIdentity) -> String? {
+        guard let q = quiz else { return nil }
+        return q.state.currentPlayerIDs.first { q.state.player($0)?.padID == pad.padID }
+    }
+
+    /// The player this pad answers for: its own, a free one, or (for a host) the one playing.
+    func quizPlayer(for pad: PadIdentity, explicit: String?) throws -> String {
+        guard let q = quiz else { throw ErrorBody(code: "quiz", message: "Aucune partie en cours.") }
+        if let id = explicit {
+            guard let p = q.state.player(id) else { throw ErrorBody(code: "quiz", message: "Joueur inconnu.") }
+            if p.padID == nil || p.padID == pad.padID || pad.role == .host { return id }
+            throw ErrorBody(code: "quiz", message: "Ce n'est pas à cette tablette de répondre.")
+        }
+        let current = q.state.currentPlayerIDs
+        if let own = current.first(where: { q.state.player($0)?.padID == pad.padID }) { return own }
+        if pad.role == .host, current.count == 1 { return current[0] }
+        let free = current.filter { q.state.player($0)?.padID == nil }
+        if free.count == 1 { return free[0] }
+        throw ErrorBody(code: "quiz", message: "Ce n'est pas à cette tablette de répondre.")
+    }
+
+    // MARK: Start, resume, end
+
+    public func quizStart(_ incoming: QuizSetup, pad: PadIdentity?) async throws {
+        var setup = incoming
+        guard !setup.players.isEmpty else { throw ErrorBody(code: "quiz", message: "Ajoutez au moins un joueur.") }
+        switch setup.format {
+        case .duel:
+            guard setup.players.count >= 2 else { throw ErrorBody(code: "quiz", message: "Un duel se joue à deux.") }
+            setup.players = Array(setup.players.prefix(2))
+        case .parcours, .entrainement:
+            setup.players = Array(setup.players.prefix(1))
+        case .ensemble:
+            break
+        }
+        if let pad, setup.players.count == 1, setup.players[0].padID == nil { setup.players[0].padID = pad.padID }
+        if mode != .quiz { setMode(.quiz) }
+        await buildQuizPool()
+        let eligible = QuizPlanner.eligible(quizPool, settings: settings.quiz)
+        let needed = setup.format == .entrainement ? 1 : 2
+        guard eligible.count >= needed else {
+            throw ErrorBody(code: "quiz", message: "Pas assez de chansons pour La Suite ! : il en faut \(needed) au moins, prêtes (voix séparée), avec des paroles synchronisées mot à mot et de plus de 2 minutes.")
+        }
+        if quiz != nil { quizEndNow(save: true) }
+        if let old = quizSuspended { quizAbandon(old) }
+        quizSuspended = nil
+        let engine = QuizEngine(setup: setup, settings: settings.quiz, champion: quizChampion)
+        quiz = engine
+        quizGameRow = await insertQuizGame(engine)
+        audit(pad?.name ?? "Mac", "started a La Suite ! game (\(setup.format.rawValue))")
+        scheduleBroadcast()
+        let first = setup.songID.flatMap { id in quizPool.first { $0.song.id == id } }
+        quizRun { [weak self] in
+            guard let self else { return }
+            await self.quizIntro()
+            if let first { await self.quizStartSong(first) } else { await self.quizAdvance(self.quiz?.needsBoard == true ? .board : .newSong) }
+        }
+    }
+
+    public func quizResume() throws {
+        guard var q = quizSuspended else { throw ErrorBody(code: "quiz", message: "Aucune partie à reprendre.") }
+        if mode != .quiz { setMode(.quiz) }
+        quizSuspended = nil
+        let next = q.resume()
+        quiz = q
+        clearQuizSnapshot(q)
+        scheduleBroadcast()
+        quizRun { [weak self] in
+            guard let self else { return }
+            await self.buildQuizPool()
+            if self.quizGameRow == nil { self.quizGameRow = await self.quizGameRowID(q.state.gameID) }
+            await self.quizAdvance(next)
+        }
+    }
+
+    func quizEndNow(save: Bool) {
+        quizTask?.cancel()
+        stopQuizListeners()
+        playback.stopQuizLoop(fade: 0.3)
+        if quizOwnsPlayback { playback.stop(); quizOwnsPlayback = false }
+        guard var q = quiz else { return }
+        if q.state.phase != .gameOver {
+            q.end()
+            quiz = q
+        }
+        if save { finishQuizGame(q) }
+    }
+
+    /// Runs the game's flow; a new flow cancels the previous one.
+    func quizRun(_ body: @escaping @MainActor () async -> Void) {
+        quizTask?.cancel()
+        quizSkipWait = nil
+        quizTask = Task { @MainActor in await body() }
+    }
+
+    func quizAdvance(_ next: QuizNext) async {
+        guard !Task.isCancelled else { return }
+        switch next {
+        case .board: quizShowBoard()
+        case .newSong: await quizNewSong()
+        case .nextBlank: await quizNextBlank()
+        case .finaleOffer:
+            playback.playQuizLoop(Self.quizURL("quiz-board"), volume: quizVolume * 0.6)
+            scheduleBroadcast()
+        case .gameOver: quizGameOver()
+        }
+    }
+
+    // MARK: Flow
+
+    func quizIntro() async {
+        quiz?.setPhase(.intro)
+        quizSound("quiz-theme")
+        scheduleBroadcast()
+        await quizWait(7, skippable: true)
+    }
+
+    func quizShowBoard() {
+        guard var q = quiz else { return }
+        let pool = QuizPlanner.eligible(quizPool, settings: q.settings)
+        var rng = q.rng
+        let choices = QuizPlanner.themes(pool, players: q.state.players, used: Set(q.usedSongIDs), rng: &rng)
+        q.rng = rng
+        guard !choices.isEmpty else {
+            quiz = q
+            quizToast("Plus de chansons disponibles : fin de la partie")
+            quizEndNow(save: true)
+            scheduleBroadcast()
+            return
+        }
+        quizThemeSongs = Dictionary(uniqueKeysWithValues: choices.map { ($0.theme.id, $0.songIDs) })
+        q.showBoard(choices.map(\.theme))
+        quiz = q
+        playback.playQuizLoop(Self.quizURL("quiz-board"), volume: quizVolume * 0.6)
+        scheduleBroadcast()
+    }
+
+    func quizChooseTheme(_ id: String) {
+        guard var q = quiz, q.chooseTheme(id) else { return }
+        let pool = QuizPlanner.eligible(quizPool, settings: q.settings)
+        var rng = q.rng
+        let song = QuizPlanner.pickSong(from: quizThemeSongs[id] ?? [], pool: pool, level: q.roundLevel, used: Set(q.usedSongIDs), rng: &rng)
+        q.rng = rng
+        quiz = q
+        scheduleBroadcast()
+        guard let song else { quizShowBoard(); return }
+        quizRun { [weak self] in await self?.quizStartSong(song) }
+    }
+
+    func quizNewSong(attempt: Int = 0) async {
+        guard var q = quiz, attempt < 8 else { quizToast("Aucune chanson ne convient : fin de la partie"); quizEndNow(save: true); scheduleBroadcast(); return }
+        let pool = QuizPlanner.eligible(quizPool, settings: q.settings)
+        let ids = pool.map(\.song.id)
+        var rng = q.rng
+        let level = q.state.inFinale ? 100 : (q.roundLevel ?? 20)
+        let song = QuizPlanner.pickSong(from: ids, pool: pool, level: level, used: Set(q.usedSongIDs), rng: &rng)
+        q.rng = rng
+        quiz = q
+        guard let song else { quizToast("Toutes les chansons ont été jouées : fin de la partie"); quizEndNow(save: true); scheduleBroadcast(); return }
+        await quizStartSong(song, attempt: attempt)
+    }
+
+    func quizStartSong(_ c: QuizCandidate, attempt: Int = 0) async {
+        guard var q = quiz else { return }
+        let duration = Double(c.song.durationMs) / 1000
+        let lead = q.settings.leadInSeconds
+        var plans: [QuizBlankPlan] = []
+        if q.format == .duel {
+            let n = q.state.duelWords ?? 3
+            let counts = (0..<8).map { n + $0 / 2 }
+            plans = QuizPlanner.blanks(in: c.lyrics, duration: duration, counts: counts, leadIn: lead)
+        } else {
+            let level = q.roundLevel
+            let prefer: Bool? = q.format == .entrainement ? nil : (q.state.inFinale ? false : (level ?? 30) < 30)
+            var rng = q.rng
+            if let b = QuizPlanner.blank(in: c.lyrics, duration: duration, words: q.wordRange, leadIn: lead, preferRepeated: prefer, rng: &rng) { plans = [b] }
+            q.rng = rng
+        }
+        guard !plans.isEmpty, let record = try? await library.song(c.song.id) else {
+            q.markUsed(c.song.id)
+            quiz = q
+            await quizNewSong(attempt: attempt + 1)
+            return
+        }
+        playback.stopQuizLoop(fade: 0.6)
+        quizBlanks = plans
+        quizBlankIndex = 0
+        quizLyrics = c.lyrics
+        quizSongRecord = record
+        q.revealSong(QuizSong(id: c.song.id, title: c.song.title, artist: c.song.artist, year: c.song.year, hasArtwork: c.song.hasArtwork, palette: c.song.palette))
+        quiz = q
+        scheduleBroadcast()
+        let language = c.language ?? SpeechAligner.language(for: c.lyrics, hint: nil)
+        Task { await self.quizPrepareRecognition(language) }
+        await quizWait(3.2)
+        await quizPlayRound()
+    }
+
+    func quizNextBlank() async {
+        await quizWait(2.5, skippable: true)
+        guard !Task.isCancelled else { return }
+        quizBlankIndex += 1
+        if quizBlankIndex < quizBlanks.count, quizSongRecord != nil {
+            quiz?.setPhase(.songReveal)
+            scheduleBroadcast()
+            await quizWait(1.2)
+            await quizPlayRound()
+        } else {
+            quiz?.suddenDeath()
+            scheduleBroadcast()
+            await quizNewSong()
+        }
+    }
+
+    var quizLanguage: String? { quizLyrics.map { quizPool.first { $0.song.id == quizSongRecord?.id }?.language ?? SpeechAligner.language(for: $0, hint: nil) } }
+
+    /// Plays from the lead-in to the blank, then stops on it.
+    func quizPlayRound() async {
+        guard quiz != nil, quizBlanks.indices.contains(quizBlankIndex), let record = quizSongRecord, let lyrics = quizLyrics else { return }
+        let plan = quizBlanks[quizBlankIndex]
+        do {
+            try playback.load(instrumental: paths.instrumental(record.audioHash), vocals: paths.vocals(record.audioHash))
+        } catch {
+            quizToast("Impossible de lire \(record.title)")
+            quiz?.markUsed(record.id ?? 0)
+            await quizNewSong()
+            return
+        }
+        quizOwnsPlayback = true
+        playback.keyShift = 0
+        playback.tempo = 1
+        playback.guideVocal = 0
+        playback.normalization = settings.playback.normalizeLoudness ? await loudnessGain(record, stems: true) : 1
+        quiz?.beginRound(blank: plan, lyrics: lyrics, language: quizLanguage)
+        syncMicEngine()
+        do { try playback.play(from: plan.playFrom) } catch { lastError = "Audio output error: \(error.localizedDescription)" }
+        quizSetClock(running: true)
+        scheduleBroadcast()
+        let before = lyrics.lines.indices.contains(plan.firstLine - 1) ? lyrics.lines[plan.firstLine - 1].start : plan.startTime - 4
+        var warmed = false
+        while !Task.isCancelled {
+            try? await Task.sleep(for: .milliseconds(25))
+            guard let q = quiz else { return }
+            if q.state.paused { continue }
+            let t = lyricTime
+            if !warmed, t >= plan.startTime - 8 {
+                warmed = true
+                await quizWarmListeners()
+            }
+            if q.state.phase == .playing, t >= min(before, plan.startTime - 1.5) {
+                quiz?.setPhase(.approach)
+                scheduleBroadcast()
+            }
+            if t >= plan.startTime - 0.1 || !playback.isPlaying { break }
+        }
+        guard !Task.isCancelled else { return }
+        if !warmed { await quizWarmListeners() }
+        await quizStopOnBlank()
+    }
+
+    func quizStopOnBlank() async {
+        quiz?.stop()
+        quizSound("quiz-stop")
+        scheduleBroadcast()
+        let tape = settings.quiz.tapeStop
+        await playback.haltSong(tape: tape, duration: tape ? 0.4 : 0.3)
+        quizSetClock(running: false)
+        quizListen(reset: true)
+        await quizWait(0.6)
+        quiz?.startAnswering()
+        scheduleBroadcast()
+        await quizAwaitLocks()
+    }
+
+    /// Waits for every answer to be locked, the timer, or a replay joker.
+    func quizAwaitLocks() async {
+        while !Task.isCancelled {
+            try? await Task.sleep(for: .milliseconds(100))
+            guard let q = quiz else { return }
+            if q.state.paused { continue }
+            if q.allLocked { break }
+            if quizReplayPending {
+                quizReplayPending = false
+                await quizReplayBeforeBlank()
+                continue
+            }
+            if let end = q.state.timerEndsAt, Date.now >= end {
+                quiz?.lockAll()
+                quizSound("quiz-lock")
+                break
+            }
+        }
+        guard !Task.isCancelled else { return }
+        await quizRevealRound()
+    }
+
+    /// The "réécoute" joker: the 15 seconds before the blank, then the stop again.
+    func quizReplayBeforeBlank() async {
+        guard quizBlanks.indices.contains(quizBlankIndex) else { return }
+        let plan = quizBlanks[quizBlankIndex]
+        quizMuteListeners()
+        playback.guideVocal = 0
+        try? playback.play(from: max(0, plan.startTime - 15))
+        quizSetClock(running: true)
+        scheduleBroadcast()
+        while !Task.isCancelled, playback.isPlaying, lyricTime < plan.startTime - 0.1 {
+            try? await Task.sleep(for: .milliseconds(25))
+        }
+        await playback.haltSong(tape: settings.quiz.tapeStop, duration: 0.3)
+        quizSetClock(running: false)
+        quizListen(reset: false)
+        scheduleBroadcast()
+    }
+
+    func quizRevealRound() async {
+        stopQuizListeners()
+        quiz?.beginSuspense()
+        playback.playQuizLoop(Self.quizURL("quiz-suspense"), volume: quizVolume * 0.8)
+        scheduleBroadcast()
+        var rng = quiz?.rng ?? SeededRandom(seed: 1)
+        let wait = 2 + rng.unit() * 3
+        quiz?.rng = rng
+        await quizWait(wait)
+        guard !Task.isCancelled, quiz != nil else { return }
+        playback.stopQuizLoop(fade: 0.3)
+        quiz?.reveal()
+        scheduleBroadcast()
+        let count = quiz?.expected.count ?? 0
+        if settings.quiz.revealPace == .suspense {
+            for i in 0..<count {
+                await quizWait(i == count - 1 ? 1.6 : 0.7)
+                guard !Task.isCancelled, let q = quiz else { return }
+                quiz?.revealNextWord()
+                let right = q.state.currentPlayerIDs.contains { q.state.verdicts?[$0]?[safe: i] == true }
+                quizSound(right ? "quiz-word-right" : "quiz-word-wrong")
+                scheduleBroadcast()
+            }
+        } else {
+            await quizWait(1.2)
+        }
+        guard !Task.isCancelled, let q = quiz else { return }
+        quiz?.outcome()
+        let won = q.state.currentPlayerIDs.contains { q.isRight($0) }
+        quizSound(won ? "quiz-win" : "quiz-miss")
+        scheduleBroadcast()
+        await quizWait(4)
+        await quizPlayOut()
+    }
+
+    /// The music comes back with the original voice so everyone hears what came next.
+    func quizPlayOut() async {
+        guard quizBlanks.indices.contains(quizBlankIndex), let lyrics = quizLyrics else { return }
+        let plan = quizBlanks[quizBlankIndex]
+        let seconds = settings.quiz.playOutSeconds
+        quiz?.showFullLyrics(lyrics.lines.filter { $0.end > plan.playFrom - 0.5 && $0.start < plan.startTime + seconds + 4 })
+        quiz?.playOut()
+        playback.guideVocal = 1
+        try? playback.play(from: max(0, plan.startTime - 2))
+        quizSetClock(running: true)
+        scheduleBroadcast()
+        await quizWait(seconds, skippable: true)
+        guard !Task.isCancelled else { return }
+        await playback.fadeOutAndStop(1.5)
+        quizSetClock(running: false)
+        quizCloseRound()
+    }
+
+    func quizCloseRound() {
+        guard var q = quiz else { return }
+        let logs = q.pendingLogs
+        let next = q.next()
+        quiz = q
+        saveQuizRounds(logs, q)
+        scheduleBroadcast()
+        quizRun { [weak self] in await self?.quizAdvance(next) }
+    }
+
+    /// The song ran out while the quiz was playing it.
+    func quizSongEnded() {
+        quizSetClock(running: false)
+    }
+
+    func quizGameOver() {
+        stopQuizListeners()
+        playback.stopQuizLoop(fade: 0.5)
+        if quizOwnsPlayback { playback.stop(); quizOwnsPlayback = false }
+        quizSound("quiz-theme")
+        if let q = quiz { finishQuizGame(q) }
+        scheduleBroadcast()
+    }
+
+    func quizFinale(play: Bool) {
+        guard var q = quiz else { return }
+        let next = q.finaleChoice(play: play)
+        quiz = q
+        playback.stopQuizLoop(fade: 0.5)
+        scheduleBroadcast()
+        quizRun { [weak self] in await self?.quizAdvance(next) }
+    }
+
+    // MARK: Answers
+
+    func quizLock(_ id: String) {
+        guard quiz?.state.guesses[id]?.locked == false else { return }
+        quiz?.lock(id)
+        quizListeners[id]?.mute()
+        quizSound("quiz-lock")
+        scheduleBroadcast()
+    }
+
+    func quizLockAll() {
+        quiz?.lockAll()
+        quizMuteListeners()
+        quizSound("quiz-lock")
+        scheduleBroadcast()
+    }
+
+    /// Typing takes over from the mic for that player until "Rechanter".
+    func quizTyped(_ id: String) {
+        quizListeners[id]?.mute()
+        quiz?.setListening(id, false)
+        quizSendTranscript(id, force: true)
+        scheduleBroadcast()
+    }
+
+    func quizResing(_ id: String) {
+        guard quiz?.resing(id) == true else { return }
+        if let l = quizListeners[id] {
+            l.listen()
+            quiz?.setListening(id, true)
+        }
+        quizSendTranscript(id, force: true)
+        scheduleBroadcast()
+    }
+
+    func quizJoker(_ id: String, _ kind: QuizJokerKind) {
+        guard let effect = quiz?.useJoker(id, kind) else { return }
+        if effect == .replay { quizReplayPending = true }
+        quizSendTranscript(id, force: true)
+        scheduleBroadcast()
+    }
+
+    func quizOverride(_ id: String, index: Int, correct: Bool) {
+        guard quiz?.override(id, index: index, correct: correct) == true else { return }
+        audit("Arbitre", "flipped word \(index + 1) to \(correct ? "right" : "wrong")")
+        scheduleBroadcast()
+    }
+
+    func quizControl(_ c: QuizCommand) {
+        guard var q = quiz else {
+            if c == .next, quizSuspended != nil { try? quizResume() }
+            return
+        }
+        switch c {
+        case .pause:
+            q.pause(true)
+            quiz = q
+            if playback.isPlaying { quizPausedAt = playback.position; playback.pause() }
+            quizSetClock(running: false)
+        case .resume:
+            q.pause(false)
+            quiz = q
+            if let at = quizPausedAt { try? playback.play(from: at); quizPausedAt = nil; quizSetClock(running: true) }
+        case .skip:
+            stopQuizListeners()
+            if quizOwnsPlayback { playback.pause() }
+            playback.stopQuizLoop(fade: 0.3)
+            let next = q.skipRound()
+            quiz = q
+            quizRun { [weak self] in await self?.quizAdvance(next == .nextBlank ? .nextBlank : next) }
+        case .replay:
+            guard q.state.song != nil, ![.board, .intro, .gameOver, .finaleOffer].contains(q.state.phase) else { return }
+            stopQuizListeners()
+            if quizOwnsPlayback { playback.pause() }
+            playback.stopQuizLoop(fade: 0.3)
+            q.replayRound()
+            quiz = q
+            quizRun { [weak self] in
+                await self?.quizWait(2)
+                await self?.quizPlayRound()
+            }
+        case .end:
+            quizEndNow(save: false)
+            quiz?.setPhase(.gameOver)
+            quizGameOver()
+        case .next:
+            switch q.state.phase {
+            case .gameOver:
+                if q.state.challengeAvailable == true, let c = q.state.champion, let p = q.state.players.first {
+                    let holder = QuizPlayer(id: c.playerID, name: c.name, colorHex: c.colorHex ?? QuizPlayer.palette[2], singerIDs: c.singerIDs)
+                    Task { try? await quizStart(QuizSetup(format: .duel, players: [holder, p]), pad: nil) }
+                }
+            case .board:
+                if let t = q.state.themes.randomElement() { quizChooseTheme(t.id) }
+            default:
+                quizSkipWait?()
+            }
+        }
+        scheduleBroadcast()
+    }
+
+    // MARK: Listening
+
+    func quizSource(for p: QuizPlayer, macTaken: inout Bool) -> String? {
+        if let s = p.micSourceID { return s }
+        if let pad = p.padID, mic.phones.devices.contains(where: { $0.padID == pad }) { return "phone-\(pad)" }
+        if !macTaken, mic.isRunning, mic.usesMacMic {
+            macTaken = true
+            return "input-any"
+        }
+        return nil
+    }
+
+    func quizWarmListeners() async {
+        guard let q = quiz, let locale = quizLocale, let lyrics = quizLyrics else { return }
+        stopQuizListeners()
+        let vocabulary = Array(Set(lyrics.lines.flatMap { QuizPlanner.words(of: $0) })).sorted()
+        var macTaken = false
+        for id in q.state.currentPlayerIDs {
+            guard let p = q.state.player(id), let source = quizSource(for: p, macTaken: &macTaken) else { continue }
+            let l = QuizListener(playerID: id, sourceID: source, taps: mic.phones.dry)
+            l.onWords = { [weak self] words in self?.quizHeard(id, words) }
+            quizListeners[id] = l
+            try? await l.warmUp(locale: locale, vocabulary: vocabulary)
+        }
+    }
+
+    func quizListen(reset: Bool) {
+        guard let q = quiz else { return }
+        for id in q.state.currentPlayerIDs where q.state.guesses[id]?.locked == false {
+            guard let l = quizListeners[id] else { continue }
+            if reset { l.listen() } else { l.resume() }
+            quiz?.setListening(id, true)
+        }
+    }
+
+    func quizMuteListeners() {
+        for (id, l) in quizListeners {
+            l.mute()
+            quiz?.setListening(id, false)
+        }
+    }
+
+    func stopQuizListeners() {
+        for (id, l) in quizListeners {
+            l.stop()
+            quiz?.setListening(id, false)
+        }
+        quizListeners = [:]
+        mic.phones.dry.removeAll()
+    }
+
+    func quizHeard(_ id: String, _ words: [String]) {
+        guard quiz?.state.guesses[id]?.locked == false, quiz?.state.listening[id] == true else { return }
+        quiz?.transcript(id, words: words)
+        quizSendTranscript(id, force: false)
+        if Date.now.timeIntervalSince(quizLastStateSend) > 0.25 {
+            quizLastStateSend = .now
+            scheduleBroadcast()
+        }
+    }
+
+    /// Up to 8 times a second; in the party game only to the player's own tablet, so answers stay secret.
+    func quizSendTranscript(_ id: String, force: Bool) {
+        guard let q = quiz, let g = q.state.guesses[id] else { return }
+        let last = quizLastTranscript[id] ?? .distantPast
+        guard force || Date.now.timeIntervalSince(last) >= 0.125 else { return }
+        quizLastTranscript[id] = .now
+        let msg = ServerMessage.quizTranscript(QuizTranscript(playerID: id, words: g.words, final: g.locked))
+        let pad = q.format == .ensemble ? q.state.player(id)?.padID : nil
+        if q.format == .ensemble, pad == nil { return }
+        Task { await server?.broadcast(msg, to: pad) }
+    }
+
+    func quizPrepareRecognition(_ language: String) async {
+        if let l = quizLocale, l.language.languageCode?.identifier == String(language.prefix(2)) { return }
+        quiz?.setRecognition(QuizRecognition(available: false, locale: language, installing: 0))
+        scheduleBroadcast()
+        let locale = await QuizListener.prepare(language: language) { p in
+            Task { @MainActor [weak self] in
+                guard let self, self.quiz?.state.recognition?.installing != nil else { return }
+                self.quiz?.setRecognition(QuizRecognition(available: false, locale: language, installing: p))
+                if Date.now.timeIntervalSince(self.quizLastStateSend) > 0.5 { self.quizLastStateSend = .now; self.scheduleBroadcast() }
+            }
+        }
+        quizLocale = locale
+        quiz?.setRecognition(QuizRecognition(available: locale != nil, locale: locale?.identifier ?? language, typingOnly: locale == nil))
+        if locale == nil { quizToast("La reconnaissance vocale ne gère pas cette langue sur ce Mac : réponses au clavier") }
+        scheduleBroadcast()
+    }
+
+    // MARK: Helpers
+
+    static func quizURL(_ name: String) -> URL { Bundle.main.url(forResource: name, withExtension: "caf") ?? URL(fileURLWithPath: "/dev/null") }
+
+    var quizVolume: Double { settings.quiz.soundsVolume * settings.playback.musicVolume }
+
+    func quizSound(_ name: String) {
+        guard let url = Bundle.main.url(forResource: name, withExtension: "caf") else { return }
+        playback.playQuizSound(url, volume: quizVolume)
+    }
+
+    func quizToast(_ text: String) {
+        Task { await server?.broadcast(.toast(.init(message: text))) }
+    }
+
+    func quizSetClock(running: Bool) {
+        quiz?.setClock(QuizClock(positionMs: Int(lyricTime * 1000), at: .now, running: running))
+    }
+
+    /// Waits while the game is paused; "next" from the host ends a skippable wait.
+    func quizWait(_ seconds: Double, skippable: Bool = false) async {
+        var left = seconds
+        var skipped = false
+        if skippable { quizSkipWait = { skipped = true } }
+        defer { if skippable { quizSkipWait = nil } }
+        while left > 0, !Task.isCancelled, !skipped {
+            try? await Task.sleep(for: .milliseconds(100))
+            if quiz?.state.paused == true { continue }
+            left -= 0.1
+        }
+    }
+
+    /// The state screens get: in the party game the guesses stay hidden until the reveal.
+    var quizStateForScreens: QuizState? {
+        guard mode == .quiz, var s = quiz?.state else { return nil }
+        if s.format == .ensemble, s.expectedWords == nil {
+            for (id, g) in s.guesses { s.guesses[id]?.words = g.words.map { $0.isEmpty ? "" : "•" } }
+        }
+        return s
+    }
+
+    // MARK: Library
+
+    func buildQuizPool() async {
+        let lastQuiz: [SongID: Date] = (try? await database.writer.read { db in
+            try Row.fetchAll(db, sql: "SELECT songId, MAX(at) at FROM quizRound WHERE songId IS NOT NULL GROUP BY songId")
+                .reduce(into: [SongID: Date]()) { $0[$1["songId"]] = $1["at"] }
+        }) ?? [:]
+        let sid = session?.id
+        let tonight: [SongID: Int] = (try? await database.writer.read { db in
+            try Row.fetchAll(db, sql: "SELECT songId, COUNT(*) n FROM play WHERE sessionId = ? GROUP BY songId", arguments: [sid])
+                .reduce(into: [SongID: Int]()) { $0[$1["songId"]] = $1["n"] }
+        }) ?? [:]
+        let favorites: [SongID: Set<SingerID>] = (try? await database.writer.read { db in
+            try Row.fetchAll(db, sql: "SELECT songId, singerId FROM rating WHERE favorite = 1")
+                .reduce(into: [SongID: Set<SingerID>]()) { $0[$1["songId"], default: []].insert($1["singerId"]) }
+        }) ?? [:]
+        var pool: [QuizCandidate] = []
+        for s in songs where s.readiness == .ready && (s.lyricsKind ?? .plain) >= .word && !familyHidden(s) {
+            guard let r = try? await library.song(s.id), FileManager.default.fileExists(atPath: paths.instrumental(r.audioHash).path),
+                  let l = lyricsService.cached(r)?.shifted(by: Double(r.lyricOffsetMs) / 1000) else { continue }
+            let lang = s.language ?? l.language ?? SpeechAligner.language(for: l, hint: nil)
+            pool.append(QuizCandidate(song: s, lyrics: l, ready: true, language: lang, lastQuizAt: lastQuiz[s.id], sungTonight: tonight[s.id] ?? 0, favoriteOf: favorites[s.id] ?? []))
+        }
+        quizPool = pool
+    }
+
+    // MARK: Saving
+
+    func loadQuizMemory() async {
+        if let rec = try? await database.writer.read({ try SettingRecord.fetchOne($0, key: "quizChampion") }) {
+            quizChampion = try? JSONDecoder().decode(QuizChampion.self, from: Data(rec.json.utf8))
+        }
+        let snap = try? await database.writer.read { db -> (Int64, String)? in
+            guard let row = try Row.fetchOne(db, sql: "SELECT id, snapshot FROM quizGame WHERE endedAt IS NULL AND snapshot IS NOT NULL ORDER BY id DESC LIMIT 1") else { return nil }
+            return (row["id"], row["snapshot"])
+        }
+        if let snap, let e = try? JSONDecoder().decode(QuizEngine.self, from: Data(snap.1.utf8)) {
+            quizSuspended = e
+            quizGameRow = snap.0
+        }
+    }
+
+    func insertQuizGame(_ e: QuizEngine) async -> Int64? {
+        guard settings.privacy.keepHistory else { return nil }
+        let players = String(decoding: (try? JSONEncoder().encode(e.state.players)) ?? Data("[]".utf8), as: UTF8.self)
+        return try? await database.writer.write { db in
+            try db.execute(sql: "INSERT INTO quizGame (uid, format, players, startedAt) VALUES (?, ?, ?, ?)",
+                           arguments: [e.state.gameID, e.state.format.rawValue, players, e.startedAt])
+            return db.lastInsertedRowID
+        }
+    }
+
+    func quizGameRowID(_ uid: String) async -> Int64? {
+        try? await database.writer.read { db in try Int64.fetchOne(db, sql: "SELECT id FROM quizGame WHERE uid = ?", arguments: [uid]) }
+    }
+
+    func saveQuizRounds(_ logs: [QuizRoundLog], _ e: QuizEngine) {
+        guard let game = quizGameRow, !logs.isEmpty, settings.privacy.keepHistory else { return }
+        let enc = JSONEncoder()
+        func json<T: Encodable>(_ v: T) -> String { String(decoding: (try? enc.encode(v)) ?? Data("[]".utf8), as: UTF8.self) }
+        let rows = logs.map { l -> [any DatabaseValueConvertible & Sendable] in
+            let p = e.state.player(l.playerID)
+            let song: Int64? = l.songID
+            return [game, l.playerID, p?.name ?? "?", json(p?.singerIDs ?? []), song as Int64?, l.level as Int?, l.theme as String?,
+                    json(l.expected), json(l.answered), json(l.verdicts), json(l.jokers.map(\.rawValue)), l.secondsToLock as Double?, l.right, l.points, Date.now]
+        }
+        Task {
+            try? await database.writer.write { db in
+                for r in rows {
+                    try db.execute(sql: """
+                        INSERT INTO quizRound (quizGameId, playerId, playerName, singerIds, songId, level, theme, expected, answered, verdicts, jokers, secondsToLock, right, points, at)
+                        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                        """, arguments: StatementArguments(r.map { $0 as DatabaseValueConvertible? }))
+                }
+            }
+        }
+    }
+
+    func finishQuizGame(_ e: QuizEngine) {
+        if e.format == .duel, let c = e.state.champion, c != quizChampion {
+            quizChampion = c
+            if let d = try? JSONEncoder().encode(c) {
+                let json = String(decoding: d, as: UTF8.self)
+                Task { try? await database.writer.write { db in try SettingRecord(key: "quizChampion", json: json).save(db) } }
+            }
+        }
+        guard let row = quizGameRow else { return }
+        let scores = String(decoding: (try? JSONEncoder().encode(e.state.scores)) ?? Data("{}".utf8), as: UTF8.self)
+        let winner = e.state.winnerIDs?.compactMap { e.state.player($0)?.name }.joined(separator: " & ")
+        let finale: String? = e.state.inFinale ? (e.state.title == "Légende" ? "won" : "lost") : (e.state.finaleOffered ? "banked" : nil)
+        let logs = e.pendingLogs
+        if !logs.isEmpty { saveQuizRounds(logs, e) }
+        quizGameRow = nil
+        Task {
+            try? await database.writer.write { db in
+                try db.execute(sql: "UPDATE quizGame SET scores = ?, winner = ?, finale = ?, endedAt = ?, snapshot = NULL WHERE id = ?",
+                               arguments: [scores, winner, finale, Date.now, row])
+            }
+        }
+    }
+
+    func saveQuizSnapshot(_ e: QuizEngine) {
+        guard let d = try? JSONEncoder().encode(e) else { return }
+        let json = String(decoding: d, as: UTF8.self), uid = e.state.gameID
+        Task { try? await database.writer.write { db in try db.execute(sql: "UPDATE quizGame SET snapshot = ? WHERE uid = ?", arguments: [json, uid]) } }
+    }
+
+    func clearQuizSnapshot(_ e: QuizEngine) {
+        let uid = e.state.gameID
+        Task { try? await database.writer.write { db in try db.execute(sql: "UPDATE quizGame SET snapshot = NULL WHERE uid = ?", arguments: [uid]) } }
+    }
+
+    /// A suspended game replaced by a new one is closed as it stood.
+    func quizAbandon(_ e: QuizEngine) {
+        let uid = e.state.gameID
+        let scores = String(decoding: (try? JSONEncoder().encode(e.state.scores)) ?? Data("{}".utf8), as: UTF8.self)
+        Task { try? await database.writer.write { db in
+            try db.execute(sql: "UPDATE quizGame SET scores = ?, endedAt = ?, snapshot = NULL WHERE uid = ?", arguments: [scores, Date.now, uid])
+        } }
+        quizGameRow = nil
+    }
+
+    // MARK: Stats
+
+    public func quizStats() async -> QuizStats {
+        let champion = quizChampion
+        return (try? await database.writer.read { db -> QuizStats in
+            var s = QuizStats()
+            s.games = try Int.fetchOne(db, sql: "SELECT COUNT(*) FROM quizGame WHERE endedAt IS NOT NULL") ?? 0
+            s.rounds = try Int.fetchOne(db, sql: "SELECT COUNT(*) FROM quizRound") ?? 0
+            let right = try Int.fetchOne(db, sql: "SELECT COUNT(*) FROM quizRound WHERE right = 1") ?? 0
+            s.roundAccuracy = s.rounds > 0 ? Double(right) / Double(s.rounds) : 0
+            var words = 0, wordsRight = 0
+            for v in try String.fetchAll(db, sql: "SELECT verdicts FROM quizRound") {
+                let list = (try? JSONDecoder().decode([Bool].self, from: Data(v.utf8))) ?? []
+                words += list.count
+                wordsRight += list.filter { $0 }.count
+            }
+            s.wordAccuracy = words > 0 ? Double(wordsRight) / Double(words) : 0
+            for row in try Row.fetchAll(db, sql: "SELECT players, scores FROM quizGame WHERE endedAt IS NOT NULL") {
+                let players = (try? JSONDecoder().decode([QuizPlayer].self, from: Data((row["players"] as String? ?? "[]").utf8))) ?? []
+                let scores = (try? JSONDecoder().decode([String: Int].self, from: Data((row["scores"] as String? ?? "{}").utf8))) ?? [:]
+                for (id, v) in scores where v > s.bestScore {
+                    s.bestScore = v
+                    s.bestScorer = players.first { $0.id == id }?.name
+                }
+            }
+            s.favouriteThemes = try Row.fetchAll(db, sql: "SELECT theme, COUNT(*) n FROM quizRound WHERE theme IS NOT NULL GROUP BY theme ORDER BY n DESC LIMIT 5")
+                .map { RankedName(name: $0["theme"], count: $0["n"]) }
+            s.topPlayers = try Row.fetchAll(db, sql: "SELECT playerName, SUM(right) n FROM quizRound GROUP BY playerName ORDER BY n DESC LIMIT 5")
+                .map { RankedName(name: $0["playerName"], count: $0["n"] ?? 0) }
+            for j in try String.fetchAll(db, sql: "SELECT jokers FROM quizRound") {
+                s.jokersUsed += ((try? JSONDecoder().decode([String].self, from: Data(j.utf8))) ?? []).count
+            }
+            s.averageSecondsToLock = try Double.fetchOne(db, sql: "SELECT AVG(secondsToLock) FROM quizRound WHERE secondsToLock IS NOT NULL")
+            s.longestStreak = champion?.bestStreak ?? 0
+            s.streakHolder = champion?.name
+            s.recent = try Row.fetchAll(db, sql: """
+                SELECT g.id, g.format, g.startedAt, g.players, g.scores, g.winner,
+                       (SELECT COUNT(*) FROM quizRound r WHERE r.quizGameId = g.id) rounds,
+                       (SELECT COUNT(*) FROM quizRound r WHERE r.quizGameId = g.id AND r.right = 1) rightRounds
+                FROM quizGame g WHERE g.endedAt IS NOT NULL ORDER BY g.id DESC LIMIT 10
+                """).map { row in
+                let players = (try? JSONDecoder().decode([QuizPlayer].self, from: Data((row["players"] as String? ?? "[]").utf8))) ?? []
+                let scores = (try? JSONDecoder().decode([String: Int].self, from: Data((row["scores"] as String? ?? "{}").utf8))) ?? [:]
+                return QuizGameSummary(id: row["id"], format: QuizFormat(rawValue: row["format"]) ?? .parcours, startedAt: row["startedAt"],
+                                       players: players.map { RankedName(name: $0.name, count: scores[$0.id] ?? 0, colorHex: $0.colorHex) },
+                                       winner: row["winner"], rounds: row["rounds"], rightRounds: row["rightRounds"])
+            }
+            return s
+        }) ?? QuizStats()
+    }
+}
+
+extension Array {
+    subscript(safe i: Int) -> Element? { indices.contains(i) ? self[i] : nil }
+}
+#endif

@@ -519,6 +519,17 @@ public struct QuizEngine: Codable, Sendable {
         if state.format == .ensemble { state.currentPlayerIDs = state.players.map(\.id) }
     }
 
+    /// A song that had no usable blank is not offered again.
+    public mutating func markUsed(_ id: SongID) { if !usedSongIDs.contains(id) { usedSongIDs.append(id) } }
+
+    /// A tablet takes a player that had none.
+    @discardableResult
+    public mutating func claim(_ playerID: String, padID: String) -> Bool {
+        guard let i = state.players.firstIndex(where: { $0.id == playerID }), state.players[i].padID == nil || state.players[i].padID == padID else { return false }
+        state.players[i].padID = padID
+        return true
+    }
+
     // MARK: Host controls
 
     public mutating func pause(_ on: Bool) { state.paused = on }

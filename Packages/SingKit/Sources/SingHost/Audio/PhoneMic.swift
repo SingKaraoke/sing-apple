@@ -30,6 +30,8 @@ final class PhoneMicReceiver: @unchecked Sendable {
     private var gains: [String: Float] = [:]
     private let scratch = UnsafeMutablePointer<Float>.allocate(capacity: 8192)
     private(set) var port: UInt16 = 0
+    /// The voices before any effect, for the quiz's speech recognition.
+    let dry = DryTaps()
 
     func start(port: UInt16) throws {
         guard listener == nil else { return }
@@ -116,7 +118,10 @@ final class PhoneMicReceiver: @unchecked Sendable {
         var peak: Float = 0
         for x in floats { peak = max(peak, abs(x)) }
         device.meter.value = peak
-        floats.withUnsafeBufferPointer { device.pitch.process($0.baseAddress!, count: count, sampleRate: Self.sampleRate) }
+        floats.withUnsafeBufferPointer {
+            device.pitch.process($0.baseAddress!, count: count, sampleRate: Self.sampleRate)
+            if dry.active { dry.feed("phone-\(device.padID)", $0.baseAddress!, count, Self.sampleRate) }
+        }
         device.ring.write(floats)
     }
 }

@@ -189,7 +189,7 @@ public enum QuizPlanner {
         return s
     }
 
-    static func words(of line: LyricLine) -> [String] {
+    public static func words(of line: LyricLine) -> [String] {
         line.words.map { cleanWord($0.map(\.text).joined()) }.filter { w in w.contains { $0.isLetter || $0.isNumber } }
     }
 

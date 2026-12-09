@@ -75,6 +75,7 @@ public protocol HostAPI: AnyObject, Sendable {
     func searchLines(_ q: String) async -> SearchResponse
     func startPhoneMic(pad: PadIdentity, start: PhoneMicStart) async throws -> PhoneMicSession
     func stopPhoneMic(pad: PadIdentity) async
+    func quizStats() async -> QuizStats
 }
 
 public struct NewSinger: Codable, Sendable {
@@ -343,6 +344,8 @@ public final class SingServer: Sendable {
             case ("POST", ["hum"]):
                 guard req.body.count > 1000 else { return error(400, "badRequest", "Hum for a few seconds") }
                 return json(SearchResponse(songs: try await api.humSearch(req.body), total: 0))
+            case ("GET", ["quiz", "stats"]):
+                return json(await api.quizStats())
             case ("GET", ["recap"]):
                 guard let r = await api.latestRecap() else { return error(404, "notFound", "No party yet") }
                 return json(r)
