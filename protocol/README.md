@@ -42,6 +42,11 @@ Pad to Mac: `enqueue` (`songID`, `singerIDs`, `playNext`), `remove` (`entryID`),
 
 Guests may enqueue and remove their own entries when the host allows it. Everything else needs the host role.
 
+## Lyrics quiz
+
+The "La Suite !" mode adds `LiveState.mode`, `quiz` and `quizResumable`, the `quiz*` and `setMode` messages and
+`GET /v1/quiz/stats`: see [lyrics-quiz.md](lyrics-quiz.md).
+
 ## Versioning
 
 Adding fields or message types keeps the version. Decoders ignore unknown fields and fall back to defaults for missing ones (see `SingSettings`). Removing or changing the meaning of a field bumps `SingProtocol.version`, and the Mac keeps accepting older pads down to `minimumSupportedVersion`.
