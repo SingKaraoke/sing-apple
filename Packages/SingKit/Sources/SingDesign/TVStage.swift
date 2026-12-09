@@ -24,6 +24,7 @@ public struct TVStageModel {
     public var videoURL: URL?
     public var meters: () -> [Float] = { [] }
     public var live: () -> (points: [LivePitchPoint], score: Int?) = { ([], nil) }
+    public var voices: () -> [LiveVoice] = { [] }
 
     public init(nowPlaying: NowPlaying, lyrics: Lyrics?, upNext: QueueEntry?, settings: TVDisplaySettings, artwork: Image?, joinURL: String, guestCode: String, preparingProgress: Double?, countdownEnd: Date?, duration: TimeInterval, queuePreview: [QueueEntry]) {
         self.nowPlaying = nowPlaying
@@ -170,10 +171,10 @@ struct SingingStage: View {
                 Spacer(minLength: 0)
                 if model.settings.showPitchGuide, let track = model.pitch {
                     let live = model.live()
-                    PitchGuideView(track: track, time: t, live: live.points, color: model.nowPlaying.entry?.singers.first?.color ?? theme.accent, score: live.score, showScore: model.settings.showLiveScore && !model.settings.justForFun, scale: scale)
-                        .frame(height: 210 * scale)
+                    PitchGuideView(track: track, time: t, live: live.points, color: model.nowPlaying.entry?.singers.first?.color ?? theme.accent, score: live.score, showScore: model.settings.showLiveScore && !model.settings.justForFun, scale: scale, voices: model.voices(), showNames: model.settings.showSingerNames)
+                        .frame(height: 150 * scale)
                         .padding(.horizontal, -140 * scale)
-                        .padding(.bottom, 18 * scale)
+                        .padding(.bottom, 6 * scale)
                         .transition(.opacity)
                 }
                 if model.settings.showProgress {

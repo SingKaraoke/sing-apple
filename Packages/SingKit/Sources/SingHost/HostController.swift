@@ -411,7 +411,7 @@ public final class HostController: HostAPI {
     }
 
     nonisolated static func display(_ t: PitchTrack, lyrics: Lyrics?) -> PitchTrack {
-        if let lyrics, lyrics.kind >= .word { return t.aligned(to: lyrics) }
+        if let lyrics, lyrics.kind >= .word { return t.aligned(to: lyrics).trend() }
         return t.version >= 2 ? t.coarse(minPhrase: 0.12) : t.simplified()
     }
 
@@ -505,11 +505,7 @@ public final class HostController: HostAPI {
         sampleVoices(at: t, shift: shift)
         guard let sung = sungNow.map({ $0 - shift }) else { return }
         // The live line is judged against the bars on screen, so "on target" means on the bar you see.
-        let shown = displayPitch?.note(at: t)
-        let target = shown.map { $0.midi(at: t) } ?? pitchTrack?.target(at: t)
-        let folded = target.map { PitchTrack.foldOctave(sung, toward: $0) } ?? sung
-        let counts = target != nil && shown?.guess != true
-        let hit = counts && abs(folded - target!) < scoreTolerance
+        let (folded, counts, hit) = judge(sung, at: t)
         livePoints.append(LivePitchPoint(time: t, midi: folded, onTarget: hit))
         if counts {
             scoreFrames += 1
