@@ -68,6 +68,17 @@ public final class StatsService: Sendable {
                 SELECT date(se.startedAt) d, AVG(p.score) s FROM play p JOIN session se ON se.id = p.sessionId
                 WHERE p.score IS NOT NULL GROUP BY se.id ORDER BY se.startedAt DESC LIMIT 20
                 """).reversed().map { RankedName(name: $0["d"] ?? "", count: Int(($0["s"] as Double?) ?? 0)) }
+            if period == .tonight {
+                r.history = try Row.fetchAll(db, sql: """
+                    SELECT p.id id, p.songId songId, p.startedAt startedAt, p.score score, (SELECT MAX(r.id) FROM recording r WHERE r.playId = p.id) rec
+                    FROM play p WHERE p.songId IS NOT NULL AND skipped = 0 AND \(whereClause) ORDER BY p.startedAt DESC LIMIT 40
+                    """, arguments: a).compactMap { row in
+                    guard let song = try SongRecord.fetchOne(db, key: row["songId"] as Int64) else { return nil }
+                    let singers = try SingerRecord.fetchAll(db, sql: "SELECT si.* FROM singer si JOIN playSinger ps ON ps.singerId = si.id WHERE ps.playId = ?", arguments: [row["id"] as Int64]).map(\.singer)
+                    return PlayedSong(song: song.summary(playCount: counts[song.id ?? 0] ?? 0), singers: singers, startedAt: row["startedAt"],
+                                      score: (row["score"] as Double?).map { Int($0.rounded()) }, recordingID: row["rec"])
+                }
+            }
             return r
         }
     }

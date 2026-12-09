@@ -59,6 +59,8 @@ public struct StatsResponse: Codable, Sendable, Hashable {
     public var duetPairs: [RankedName]?
     /// Average score per night, oldest first.
     public var scoreTrend: [RankedName]?
+    /// Tonight only: the songs sung, latest first.
+    public var history: [PlayedSong]?
 
     public init(period: StatsPeriod, totalPlays: Int = 0, totalMinutes: Int = 0, distinctSongs: Int = 0, topSongs: [RankedSong] = [], topArtists: [RankedName] = [], topSingers: [RankedName] = [], mostSkipped: [RankedSong] = [], busiestNights: [NightSummary] = [], decades: [RankedName] = []) {
         self.period = period
@@ -154,5 +156,21 @@ public struct YearInKaraoke: Codable, Sendable, Hashable {
         self.bestScore = bestScore
         self.bestScoreSong = bestScoreSong
         self.favoriteDuetPartner = favoriteDuetPartner
+    }
+}
+
+public struct PlayedSong: Codable, Sendable, Hashable {
+    public var song: SongSummary
+    public var singers: [Singer]
+    public var startedAt: Date
+    public var score: Int?
+    public var recordingID: Int64?
+
+    public init(song: SongSummary, singers: [Singer], startedAt: Date, score: Int? = nil, recordingID: Int64? = nil) {
+        self.song = song
+        self.singers = singers
+        self.startedAt = startedAt
+        self.score = score
+        self.recordingID = recordingID
     }
 }
