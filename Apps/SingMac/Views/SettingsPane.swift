@@ -76,6 +76,7 @@ struct SettingsPane: View {
                 }
             }
             PartySettingsSections(settings: $host.settings)
+            QuizSettingsSections(quiz: $host.settings.quiz, system: $host.settings.system)
             MicSettingsSection(playback: $host.settings.playback, channels: host.micChannels)
             LocksSection(locks: $host.settings.locks)
             Section("Lyrics sources") {

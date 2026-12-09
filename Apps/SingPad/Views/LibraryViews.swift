@@ -422,6 +422,8 @@ struct PadSettingsView: View {
                 }
                 TVDisplaySettingsSections(tv: tv, languages: model.languages.map { LanguageOption(code: $0.code, name: $0.name) })
                 PartySettingsSections(settings: all)
+                QuizSettingsSections(quiz: Binding(get: { model.state.settings.quiz }, set: { v in model.updateSettings { $0.quiz = v } }),
+                                     system: Binding(get: { model.state.settings.system }, set: { v in model.updateSettings { $0.system = v } }))
             } else {
                 Section {
                     Text("Only host pads can change the TV display and party settings.").foregroundStyle(.secondary)

@@ -17,9 +17,12 @@ struct QuizPane: View {
                         Button("Passer en mode La Suite !") { host.setMode(.quiz) }.buttonStyle(.glassProminent)
                     }
                 }
-                if let q = host.quiz?.state {
+                if let q = host.quiz?.state, q.phase != .gameOver {
                     QuizHostControls(host: host, q: q)
                 } else {
+                    if let q = host.quiz?.state {
+                        QuizResultBanner(q: q, rematch: q.challengeAvailable == true ? { host.quizFromMac(.quizControl(.next)) } : nil)
+                    }
                     QuizSetupForm(host: host)
                     QuizStatsSection(host: host)
                 }
@@ -290,6 +293,26 @@ struct QuizHostControls: View {
                     if g?.locked == true { Image(systemName: "lock.fill").foregroundStyle(.yellow) }
                 }
             }
+        }
+        .padding(16)
+        .glassEffect(.regular, in: RoundedRectangle(cornerRadius: 18))
+    }
+}
+
+struct QuizResultBanner: View {
+    var q: QuizState
+    var rematch: (() -> Void)?
+
+    var body: some View {
+        HStack(spacing: 14) {
+            Image(systemName: "flag.checkered").font(.title2)
+            VStack(alignment: .leading) {
+                Text("Partie terminée").font(.headline)
+                let ranked = q.players.sorted { (q.scores[$0.id] ?? 0) > (q.scores[$1.id] ?? 0) }
+                Text(ranked.map { "\($0.name) \(q.scores[$0.id] ?? 0)" }.joined(separator: " · ")).foregroundStyle(.secondary)
+            }
+            Spacer()
+            if let rematch { Button("Défier le tenant du titre", action: rematch).buttonStyle(.glassProminent) }
         }
         .padding(16)
         .glassEffect(.regular, in: RoundedRectangle(cornerRadius: 18))

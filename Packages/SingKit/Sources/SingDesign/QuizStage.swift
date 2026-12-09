@@ -54,12 +54,18 @@ public struct QuizWordmark: View {
 }
 
 /// Aubergine blobs, slow spotlight beams and a soft floor reflection.
-struct QuizBackdrop: View {
+public struct QuizBackdrop: View {
     var dim: Double
     var spotlights: Bool
     var still = false
 
-    var body: some View {
+    public init(dim: Double = 0, spotlights: Bool = true, still: Bool = false) {
+        self.dim = dim
+        self.spotlights = spotlights
+        self.still = still
+    }
+
+    public var body: some View {
         ZStack {
             BlobBackground(colors: QuizLook.blobs, base: QuizLook.base, period: 46, dim: 0.35, still: still)
             if spotlights { QuizSpotlights(still: still) }
@@ -104,9 +110,14 @@ struct QuizSpotlights: View {
 }
 
 /// Lays children in rows, wrapping when a row is full, each row centred. Slots never get cut.
-struct FlowRow: Layout {
+public struct FlowRow: Layout {
     var spacing: CGFloat
     var lineSpacing: CGFloat
+
+    public init(spacing: CGFloat, lineSpacing: CGFloat) {
+        self.spacing = spacing
+        self.lineSpacing = lineSpacing
+    }
 
     private func rows(_ subviews: Subviews, width: CGFloat) -> [[(Int, CGSize)]] {
         var rows: [[(Int, CGSize)]] = [[]]
@@ -123,7 +134,7 @@ struct FlowRow: Layout {
         return rows
     }
 
-    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+    public func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
         let width = proposal.width ?? .infinity
         let r = rows(subviews, width: width)
         let h = r.map { $0.map(\.1.height).max() ?? 0 }.reduce(0, +) + lineSpacing * CGFloat(max(0, r.count - 1))
@@ -131,7 +142,7 @@ struct FlowRow: Layout {
         return CGSize(width: min(width, w), height: h)
     }
 
-    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+    public func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
         var y = bounds.minY
         for row in rows(subviews, width: max(bounds.width, proposal.width ?? 0)) {
             let rowWidth = row.map(\.1.width).reduce(0, +) + spacing * CGFloat(max(0, row.count - 1))
