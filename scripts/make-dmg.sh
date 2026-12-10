@@ -3,10 +3,10 @@
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 MODELS="${SING_MODELS:-$HOME/Library/Application Support/Sing/Models}"
-OUT="$ROOT/build"
+OUT="${SING_RELEASE_DIR:-$ROOT/../Releases}"
 cd "$ROOT"
 xcodegen generate >/dev/null
-xcodebuild -project Sing.xcodeproj -scheme SingMac -configuration Release -derivedDataPath DerivedData build | grep -E "error:|BUILD" || true
+xcodebuild -quiet -project Sing.xcodeproj -scheme SingMac -configuration Release -derivedDataPath DerivedData build
 APP="$ROOT/DerivedData/Build/Products/Release/Sing.app"
 for m in htdemucs crepe_full ecapa; do
   [ -d "$MODELS/$m.mlmodelc" ] || { echo "Missing $m.mlmodelc in $MODELS (run scripts/install-model.sh)"; exit 1; }
