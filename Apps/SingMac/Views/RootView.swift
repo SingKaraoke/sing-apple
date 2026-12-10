@@ -5,13 +5,14 @@ import SwiftUI
 import Translation
 
 enum Pane: String, CaseIterable, Identifiable {
-    case nowPlaying, queue, library, quiz, singers, stats, pads, storage, settings
+    case nowPlaying, queue, downloads, library, quiz, singers, stats, pads, storage, settings
     var id: String { rawValue }
 
     var title: String {
         switch self {
         case .nowPlaying: "Now Playing"
         case .queue: "Queue"
+        case .downloads: "Downloads"
         case .library: "Library"
         case .quiz: "La Suite !"
         case .singers: "Singers"
@@ -26,6 +27,7 @@ enum Pane: String, CaseIterable, Identifiable {
         switch self {
         case .nowPlaying: "music.mic"
         case .queue: "list.number"
+        case .downloads: "arrow.down.circle"
         case .library: "music.note.list"
         case .quiz: "text.word.spacing"
         case .singers: "person.2.fill"
@@ -46,7 +48,7 @@ struct RootView: View {
             NavigationSplitView {
                 List(selection: $pane) {
                     Section {
-                        ForEach([Pane.nowPlaying, .queue, .library, .quiz]) { p in row(p, host: host) }
+                        ForEach([Pane.nowPlaying, .queue, .downloads, .library, .quiz]) { p in row(p, host: host) }
                     }
                     Section("Party") {
                         ForEach([Pane.singers, .stats, .pads]) { p in row(p, host: host) }
@@ -62,6 +64,7 @@ struct RootView: View {
                     switch pane ?? .nowPlaying {
                     case .nowPlaying: NowPlayingPane(host: host)
                     case .queue: QueuePane(host: host)
+                    case .downloads: DownloadsPane(host: host) { pane = .settings }
                     case .library: LibraryPane(host: host)
                     case .quiz: QuizPane(host: host)
                     case .singers: SingersPane(host: host)
@@ -108,7 +111,7 @@ struct RootView: View {
 
     @ViewBuilder private func row(_ p: Pane, host: HostController) -> some View {
         Label(p.title, systemImage: p.symbol)
-            .badge(p == .queue ? host.queue.entries.count : (p == .pads ? host.connectedPads.count : 0))
+            .badge(p == .queue ? host.queue.entries.count : (p == .pads ? host.connectedPads.count : (p == .downloads ? host.antraDownloads.items.filter { $0.state == .waiting || $0.state == .downloading }.count : 0)))
             .tag(p)
     }
 }

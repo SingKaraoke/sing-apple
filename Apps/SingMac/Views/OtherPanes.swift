@@ -40,6 +40,8 @@ struct QueuePane: View {
                             VStack(alignment: .leading) {
                                 Text(r.track.title).fontWeight(.semibold)
                                 Text("\(r.track.artist) · \(r.track.sources.joined(separator: ", "))").foregroundStyle(.secondary)
+                                Text(requestDownloadStatus(r.track.id, host: host))
+                                    .font(.caption).foregroundStyle(.secondary)
                             }
                             Spacer()
                             HStack { ForEach(r.singers) { SingerChip($0, compact: true) } }
@@ -66,6 +68,83 @@ struct QueuePane: View {
             }
         }
     }
+}
+
+struct DownloadsPane: View {
+    var host: HostController
+    var openSettings: () -> Void
+
+    var body: some View {
+        List {
+            if !host.antraDownloads.enabled {
+                Section {
+                    Label("Automatic Antra downloads are off.", systemImage: "pause.circle")
+                    Text("Turn them on in Settings to download songs requested from a pad.")
+                        .font(.caption).foregroundStyle(.secondary)
+                    Button("Open Settings", action: openSettings)
+                }
+            } else if !host.antraDownloads.passwordIsStored {
+                Section {
+                    Label("Waiting for Antra credentials", systemImage: "key.horizontal")
+                    Text("Save the Antra password in Settings. Songs already waiting here will resume automatically.")
+                        .font(.caption).foregroundStyle(.secondary)
+                    Button("Open Settings", action: openSettings)
+                }
+            }
+
+            if host.antraDownloads.items.isEmpty {
+                ContentUnavailableView(
+                    "No Antra downloads yet",
+                    systemImage: "arrow.down.circle",
+                    description: Text("Songs requested from a pad or searched outside the library will appear here.")
+                )
+            } else {
+                Section("Antra download queue") {
+                    ForEach(Array(host.antraDownloads.items.reversed())) { item in
+                        HStack(spacing: 12) {
+                            AsyncImage(url: item.track.artworkURL.flatMap(URL.init(string:))) { image in
+                                image.resizable().scaledToFill()
+                            } placeholder: {
+                                Color.gray.opacity(0.2)
+                            }
+                            .frame(width: 44, height: 44)
+                            .clipShape(RoundedRectangle(cornerRadius: 8))
+
+                            VStack(alignment: .leading, spacing: 3) {
+                                Text(item.track.title).fontWeight(.semibold).lineLimit(1)
+                                Text(item.track.artist).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                                Text(item.detail)
+                                    .font(.caption)
+                                    .foregroundStyle(item.state == .failed ? .red : .secondary)
+                                    .lineLimit(2)
+                                Text("Updated \(item.updatedAt, style: .relative) ago")
+                                    .font(.caption2).foregroundStyle(.tertiary)
+                            }
+                            Spacer(minLength: 10)
+                            switch item.state {
+                            case .waiting, .downloading:
+                                ProgressView().controlSize(.small)
+                            case .failed:
+                                Button("Retry") { host.antraDownloads.retry(item.id) }
+                            case .imported:
+                                Label("In library", systemImage: "checkmark.circle.fill")
+                                    .font(.caption).foregroundStyle(.green)
+                            }
+                        }
+                        .padding(.vertical, 4)
+                    }
+                }
+            }
+        }
+        .navigationTitle("Downloads")
+        .navigationSubtitle("Antra queue · FLAC downloads are imported automatically")
+    }
+}
+
+@MainActor private func requestDownloadStatus(_ id: String, host: HostController) -> String {
+    if let item = host.antraDownloads.items.first(where: { $0.id == id }) { return item.detail }
+    if !host.antraDownloads.enabled { return "Automatic Antra downloads are off" }
+    return "No Antra job is queued for this request"
 }
 
 struct SingersPane: View {

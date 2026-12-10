@@ -126,8 +126,14 @@ public final class AntraDownloadCoordinator {
     }
 
     private func startWorkerIfReady() {
-        guard enabled, passwordIsStored, worker == nil,
-              items.contains(where: { $0.state == .waiting }) else { return }
+        guard enabled, worker == nil, items.contains(where: { $0.state == .waiting }) else { return }
+        guard passwordIsStored else {
+            for index in items.indices where items[index].state == .waiting {
+                items[index].detail = "Waiting for Antra password — add it in Settings"
+            }
+            persist()
+            return
+        }
         worker = Task { [weak self] in
             guard let self else { return }
             await self.runQueue()
