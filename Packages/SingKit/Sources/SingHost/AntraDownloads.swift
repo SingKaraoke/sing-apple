@@ -37,10 +37,9 @@ public final class AntraDownloadCoordinator {
     private static let queueKey = "antra.downloadQueue.v1"
     private static let usernameKey = "antra.username"
     private static let enabledKey = "antra.autoDownloadEnabled"
-    private static let keychainService = "Sing.Antra"
-    private static let keychainAccount = "website-password"
 
     public private(set) var items: [AntraDownloadItem] = []
+    public private(set) var passwordIsStored = false
     public var username: String {
         didSet { UserDefaults.standard.set(username, forKey: Self.usernameKey) }
     }
@@ -48,13 +47,14 @@ public final class AntraDownloadCoordinator {
         didSet { UserDefaults.standard.set(enabled, forKey: Self.enabledKey); startWorkerIfReady() }
     }
     public private(set) var message: String?
-    public var passwordIsStored: Bool { Self.readPassword() != nil }
 
     private let outputFolder: URL
     private let session: URLSession
-    private let cookieStorage: HTTPCookieStorage
+    private var storedCookies: [HTTPCookie] = []
     private var worker: Task<Void, Never>?
     private var loggedIn = false
+    private var lastLoginResponseSummary = "login response not recorded"
+    private var lastAuthMeCookieNamesSent: [String] = []
     var onDownloaded: ((URL) async -> Void)?
 
     public init(paths: SingPaths) {
@@ -63,10 +63,7 @@ public final class AntraDownloadCoordinator {
         enabled = UserDefaults.standard.object(forKey: Self.enabledKey) as? Bool ?? true
         let configuration = URLSessionConfiguration.ephemeral
         configuration.httpCookieAcceptPolicy = .always
-        configuration.httpShouldSetCookies = true
-        let cookies = HTTPCookieStorage()
-        configuration.httpCookieStorage = cookies
-        cookieStorage = cookies
+        configuration.httpShouldSetCookies = false
         session = URLSession(configuration: configuration)
         if let data = UserDefaults.standard.data(forKey: Self.queueKey),
            let saved = try? JSONDecoder().decode([AntraDownloadItem].self, from: data) {
@@ -76,20 +73,34 @@ public final class AntraDownloadCoordinator {
                 items[index].detail = items[index].jobID == nil ? "Waiting to resume" : "Resuming Antra job"
             }
         }
+        Task { [weak self] in
+            let hasPassword = await Task.detached(priority: .userInitiated) {
+                AntraCredentialStore.passwordExists()
+            }.value
+            guard let self else { return }
+            self.passwordIsStored = hasPassword
+            if hasPassword { self.startWorkerIfReady() }
+        }
     }
 
-    public func saveCredentials(username: String, password: String) throws {
+    public func saveCredentials(username: String, password: String) async throws {
         let cleaned = username.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !cleaned.isEmpty, !password.isEmpty else { throw AntraError(message: "Enter the Antra username and password.") }
-        try Self.storePassword(password)
+        try await Task.detached(priority: .userInitiated) {
+            try AntraCredentialStore.storePassword(password)
+        }.value
         self.username = cleaned
+        passwordIsStored = true
         message = "Antra credentials saved in the macOS Keychain."
         loggedIn = false
         startWorkerIfReady()
     }
 
-    public func clearCredentials() {
-        Self.deletePassword()
+    public func clearCredentials() async {
+        await Task.detached(priority: .userInitiated) {
+            AntraCredentialStore.deletePassword()
+        }.value
+        passwordIsStored = false
         message = "Antra password removed from the macOS Keychain."
         loggedIn = false
     }
@@ -134,7 +145,7 @@ public final class AntraDownloadCoordinator {
         loggedIn = false
         do {
             try await ensureLogin()
-            let count = cookieStorage.cookies(for: Self.baseURL)?.count ?? 0
+            let count = matchingCookies(for: Self.baseURL.appending(path: "/api/auth/me")).count
             message = "Connected to Antra. The login session is valid (\(count) session cookie(s))."
         } catch {
             loggedIn = false
@@ -265,7 +276,9 @@ public final class AntraDownloadCoordinator {
             loggedIn = true
             return
         }
-        guard let password = Self.readPassword() else { throw AntraError(message: "Add the Antra password in Sing! Settings.") }
+        guard let password = await Task.detached(priority: .userInitiated, operation: {
+            AntraCredentialStore.readPassword()
+        }).value else { throw AntraError(message: "Add the Antra password in Sing! Settings.") }
         _ = try await post("/api/auth/login", json: ["username": username, "password": password])
         loggedIn = true
         do {
@@ -273,9 +286,11 @@ public final class AntraDownloadCoordinator {
             guard response.statusCode == 200 else { throw AntraError(statusCode: response.statusCode, message: "Antra did not accept the login session.") }
         } catch {
             loggedIn = false
-            let cookieNames = (cookieStorage.cookies(for: Self.baseURL) ?? []).map(\.name).sorted()
-            let summary = cookieNames.isEmpty ? "no session cookie was stored" : "stored cookie names: \(cookieNames.joined(separator: ", "))"
-            throw AntraError(statusCode: 401, code: "SESSION_NOT_ESTABLISHED", message: "Antra accepted the login request, but /api/auth/me rejected the session (\(summary)).")
+            let authURL = Self.baseURL.appending(path: "/api/auth/me")
+            let cookieNames = matchingCookies(for: authURL).map(\.name).sorted()
+            let stored = cookieNames.isEmpty ? "no cookies apply to /api/auth/me" : "cookies available for /api/auth/me: \(cookieNames.joined(separator: ", "))"
+            let sent = lastAuthMeCookieNamesSent.isEmpty ? "no Cookie header was sent" : "Cookie header names sent: \(lastAuthMeCookieNamesSent.joined(separator: ", "))"
+            throw AntraError(statusCode: 401, code: "SESSION_NOT_ESTABLISHED", message: "Antra accepted the login request, but /api/auth/me rejected the session (\(lastLoginResponseSummary); \(stored); \(sent)).")
         }
     }
 
@@ -312,7 +327,17 @@ public final class AntraDownloadCoordinator {
             do {
                 let (data, response) = try await session.data(for: request)
                 guard let http = response as? HTTPURLResponse else { throw AntraError(message: "Antra returned an invalid response.") }
-                storeResponseCookies(from: http, for: request.url ?? Self.baseURL)
+                let responseURL = http.url ?? request.url ?? Self.baseURL
+                storeResponseCookies(from: http, for: responseURL)
+                if path == "/api/auth/login" {
+                    let headers = responseHeaders(http)
+                    let parsedCookies = HTTPCookie.cookies(withResponseHeaderFields: headers, for: responseURL)
+                    let cookieSummary = parsedCookies.isEmpty ? "no Set-Cookie session cookie in response" : "Set-Cookie scope: " + parsedCookies.map { "\($0.name) domain=\($0.domain) path=\($0.path)" }.sorted().joined(separator: ", ")
+                    lastLoginResponseSummary = "HTTP \(http.statusCode) from \(responseURL.host ?? "unknown host")\(responseURL.path): \(cookieSummary)"
+                }
+                if path == "/api/auth/me" {
+                    lastAuthMeCookieNamesSent = cookieNames(in: request.value(forHTTPHeaderField: "Cookie"))
+                }
                 if http.statusCode == 401, allowAuthRetry, !path.hasPrefix("/api/auth/") {
                     loggedIn = false
                     do {
@@ -350,17 +375,45 @@ public final class AntraDownloadCoordinator {
 
     private func attachStoredCookies(to request: inout URLRequest) {
         guard let url = request.url,
-              let value = HTTPCookie.requestHeaderFields(with: cookieStorage.cookies(for: url) ?? [])["Cookie"] else { return }
+              let value = HTTPCookie.requestHeaderFields(with: matchingCookies(for: url))["Cookie"] else { return }
         request.setValue(value, forHTTPHeaderField: "Cookie")
     }
 
     private func storeResponseCookies(from response: HTTPURLResponse, for url: URL) {
-        let headers = response.allHeaderFields.reduce(into: [String: String]()) { result, pair in
+        let headers = responseHeaders(response)
+        for cookie in HTTPCookie.cookies(withResponseHeaderFields: headers, for: url) {
+            storedCookies.removeAll { $0.name == cookie.name && $0.domain == cookie.domain && $0.path == cookie.path }
+            if let expiry = cookie.expiresDate, expiry <= Date() { continue }
+            storedCookies.append(cookie)
+        }
+    }
+
+    private func matchingCookies(for url: URL) -> [HTTPCookie] {
+        let host = (url.host ?? "").lowercased()
+        let requestPath = url.path.isEmpty ? "/" : url.path
+        storedCookies.removeAll { cookie in cookie.expiresDate.map { $0 <= Date() } ?? false }
+        return storedCookies.filter { cookie in
+            let domain = cookie.domain.lowercased().trimmingCharacters(in: CharacterSet(charactersIn: "."))
+            let domainMatches = host == domain || host.hasSuffix("." + domain)
+            let cookiePath = cookie.path.isEmpty ? "/" : cookie.path
+            let pathMatches = requestPath == cookiePath ||
+                (requestPath.hasPrefix(cookiePath) && (cookiePath.hasSuffix("/") || requestPath.dropFirst(cookiePath.count).first == "/"))
+            return domainMatches && pathMatches && (!cookie.isSecure || url.scheme?.lowercased() == "https")
+        }
+    }
+
+    private func responseHeaders(_ response: HTTPURLResponse) -> [String: String] {
+        response.allHeaderFields.reduce(into: [String: String]()) { result, pair in
             result[String(describing: pair.key)] = String(describing: pair.value)
         }
-        for cookie in HTTPCookie.cookies(withResponseHeaderFields: headers, for: url) {
-            cookieStorage.setCookie(cookie)
-        }
+    }
+
+    private func cookieNames(in header: String?) -> [String] {
+        (header ?? "").split(separator: ";").compactMap { field in
+            guard let separator = field.firstIndex(of: "=") else { return nil }
+            let name = field[..<separator].trimmingCharacters(in: .whitespaces)
+            return name.isEmpty ? nil : name
+        }.sorted()
     }
 
     private func download(jobID: String, index: Int, track: CatalogTrack) async throws -> URL {
@@ -430,11 +483,18 @@ public final class AntraDownloadCoordinator {
             .components(separatedBy: .controlCharacters).joined().trimmingCharacters(in: .whitespacesAndNewlines)
         return String(cleaned.prefix(150)).isEmpty ? "Antra download" : String(cleaned.prefix(150))
     }
+}
 
-    private static func readPassword() -> String? {
+private enum AntraCredentialStore {
+    private static let service = "Sing.Antra"
+    private static let account = "website-password"
+
+    static func passwordExists() -> Bool { readPassword() != nil }
+
+    static func readPassword() -> String? {
         let query: [String: Any] = [kSecClass as String: kSecClassGenericPassword,
-                                    kSecAttrService as String: keychainService,
-                                    kSecAttrAccount as String: keychainAccount,
+                                    kSecAttrService as String: service,
+                                    kSecAttrAccount as String: account,
                                     kSecReturnData as String: true,
                                     kSecMatchLimit as String: kSecMatchLimitOne]
         var result: CFTypeRef?
@@ -443,11 +503,11 @@ public final class AntraDownloadCoordinator {
         return String(data: data, encoding: .utf8)
     }
 
-    private static func storePassword(_ password: String) throws {
+    static func storePassword(_ password: String) throws {
         let data = Data(password.utf8)
         let query: [String: Any] = [kSecClass as String: kSecClassGenericPassword,
-                                    kSecAttrService as String: keychainService,
-                                    kSecAttrAccount as String: keychainAccount]
+                                    kSecAttrService as String: service,
+                                    kSecAttrAccount as String: account]
         let attributes: [String: Any] = [kSecValueData as String: data,
                                          kSecAttrAccessible as String: kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly]
         let status = SecItemUpdate(query as CFDictionary, attributes as CFDictionary)
@@ -461,10 +521,10 @@ public final class AntraDownloadCoordinator {
         }
     }
 
-    private static func deletePassword() {
+    static func deletePassword() {
         let query: [String: Any] = [kSecClass as String: kSecClassGenericPassword,
-                                    kSecAttrService as String: keychainService,
-                                    kSecAttrAccount as String: keychainAccount]
+                                    kSecAttrService as String: service,
+                                    kSecAttrAccount as String: account]
         SecItemDelete(query as CFDictionary)
     }
 }

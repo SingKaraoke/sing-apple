@@ -65,11 +65,13 @@ struct SettingsPane: View {
                     .textContentType(.password)
                 HStack {
                     Button("Save credentials") {
-                        do {
-                            try host.antraDownloads.saveCredentials(username: host.antraDownloads.username, password: antraPassword)
-                            antraPassword = ""
-                            antraCredentialStatus = "Credentials saved securely."
-                        } catch { antraCredentialStatus = error.localizedDescription }
+                        Task {
+                            do {
+                                try await host.antraDownloads.saveCredentials(username: host.antraDownloads.username, password: antraPassword)
+                                antraPassword = ""
+                                antraCredentialStatus = "Credentials saved securely."
+                            } catch { antraCredentialStatus = error.localizedDescription }
+                        }
                     }
                     .disabled(antraPassword.isEmpty)
                     Button("Test connection") {
@@ -78,8 +80,10 @@ struct SettingsPane: View {
                     .disabled(!host.antraDownloads.passwordIsStored)
                     if host.antraDownloads.passwordIsStored {
                         Button("Remove saved password", role: .destructive) {
-                            host.antraDownloads.clearCredentials()
-                            antraCredentialStatus = "Saved password removed."
+                            Task {
+                                await host.antraDownloads.clearCredentials()
+                                antraCredentialStatus = "Saved password removed."
+                            }
                         }
                     }
                     if let antraCredentialStatus { Text(antraCredentialStatus).font(.caption).foregroundStyle(.secondary) }
