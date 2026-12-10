@@ -30,6 +30,9 @@ final class TVModel {
     var lyrics: Lyrics?
     var pitch: PitchTrack?
     var artwork: Image?
+    var quizArtwork: Image?
+    /// How far the Mac's clock is ahead of this TV's, so quiz animations play in step.
+    var clockOffset: TimeInterval = 0
     var connected = false
     /// The live pitch lines, one per singer while several mics sing, rebuilt from the Mac's frames.
     @ObservationIgnored var live = LivePitchBuffer()
@@ -39,6 +42,7 @@ final class TVModel {
     @ObservationIgnored private var connection: LiveConnection?
     @ObservationIgnored private var browser: ServerBrowser?
     @ObservationIgnored private var loadedFor: SongID?
+    @ObservationIgnored private var quizArtFor: SongID?
 
     init() {
         if let d = UserDefaults.standard.data(forKey: "mac") { saved = try? JSONDecoder().decode(SavedMac.self, from: d) }
@@ -75,6 +79,12 @@ final class TVModel {
         }
         connection = c
         c.start()
+        Task {
+            let t0 = Date.now
+            if let server = try? await client?.info().time {
+                clockOffset = server.timeIntervalSince(t0.addingTimeInterval(Date.now.timeIntervalSince(t0) / 2))
+            }
+        }
     }
 
     func forget() {
@@ -88,6 +98,7 @@ final class TVModel {
         case .state(let s):
             withAnimation(.smooth) { state = s }
             refreshSong()
+            refreshQuizArtwork()
         case .position(let p):
             state.nowPlaying.positionMs = p.positionMs
             state.nowPlaying.positionAt = p.at
@@ -117,6 +128,17 @@ final class TVModel {
         }
     }
 
+    private func refreshQuizArtwork() {
+        let id = state.quiz?.song?.id
+        guard id != quizArtFor else { return }
+        quizArtFor = id
+        quizArtwork = nil
+        guard let id, state.quiz?.song?.hasArtwork == true, let client else { return }
+        Task {
+            if let d = try? await client.artwork(id), let ui = UIImage(data: d) { quizArtwork = Image(uiImage: ui) }
+        }
+    }
+
     var time: TimeInterval { Double(state.nowPlaying.estimatedPosition()) / 1000 - offset }
 
     var stage: TVStageModel {
@@ -137,6 +159,12 @@ final class TVModel {
             return (self.live.points, self.live.score)
         }
         m.voices = { [weak self] in self?.state.nowPlaying.state == .playing ? self?.live.voices ?? [] : [] }
+        m.clockOffset = clockOffset
+        m.mode = state.effectiveMode
+        m.quiz = state.quiz
+        m.quizSettings = state.settings.quiz
+        m.quizResumable = state.quizResumable == true
+        if m.mode == .quiz { m.artwork = quizArtwork }
         return m
     }
 }
@@ -149,6 +177,7 @@ struct TVRoot: View {
             if model.saved == nil { PairView() } else {
                 TVStageView(model: model.stage) { model.time }
                     .ignoresSafeArea()
+                    .animation(.easeInOut(duration: 1.2), value: model.state.effectiveMode)
                     .overlay(alignment: .topTrailing) {
                         if !model.connected { Label("Reconnecting to the Mac…", systemImage: "wifi.exclamationmark").padding(30) }
                     }

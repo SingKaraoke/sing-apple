@@ -84,4 +84,64 @@ struct SnapshotTests {
         try render("tv-gap", model, time: 4)
         try render("tv-gap-end", model, time: 9.2)
     }
+
+    @Test func quizScreens() throws {
+        let np = NowPlaying(entry: nil, state: .idle)
+        var model = TVStageModel(nowPlaying: np, lyrics: nil, upNext: nil, settings: TVDisplaySettings(), artwork: nil, joinURL: "sing://192.168.1.2:47800?code=123456", guestCode: "123456", preparingProgress: nil, countdownEnd: nil, duration: 0, queuePreview: [])
+        model.mode = nil
+        try render("quiz-mode-picker", model, time: 0)
+        model.mode = .quiz
+        try render("quiz-lobby", model, time: 0)
+        let lea = QuizPlayer(id: "a", name: "Léa", colorHex: "#FFB547")
+        let tom = QuizPlayer(id: "b", name: "Tom", colorHex: "#7BE07B")
+        var q = QuizState(phase: .intro, phaseStartedAt: .now.addingTimeInterval(-2), format: .parcours, players: [lea], levels: [10, 20, 30, 40, 50])
+        q.ladder[0].right = true
+        q.ladder[0].theme = "Les années 80"
+        q.levelIndex = 1
+        q.scores["a"] = 10
+        model.quiz = q
+        try render("quiz-title", model, time: 0)
+        q.phase = .board
+        q.themes = [QuizTheme(id: "t1", name: "Les années 80", kind: "decade", symbol: "clock.arrow.circlepath", count: 12), QuizTheme(id: "t2", name: "Amour", kind: "keyword", symbol: "heart.fill", count: 9)]
+        model.quiz = q
+        try render("quiz-board", model, time: 0)
+        q.phase = .songReveal
+        q.phaseStartedAt = .now.addingTimeInterval(-2)
+        q.chosenThemeID = "t2"
+        q.song = QuizSong(id: 1, title: "Neon Harbor", artist: "The Paper Lanterns", year: 1984)
+        model.quiz = q
+        try render("quiz-song", model, time: 0)
+        q.phase = .answering
+        q.lines = [line(0, "We kept the lights on for the ships", 10)]
+        q.blank = QuizBlank(wordCount: 5, letterCounts: [5, 6, 7, 4, 7], masks: ["_____", "______", "_______", "____", "_______"], startMs: 13000, hints: [QuizHint(index: 0, text: "E", kind: "initial")])
+        q.guesses["a"] = QuizGuess(words: ["", "window", "whisper", "", ""])
+        q.listening["a"] = true
+        model.quiz = q
+        try render("quiz-answering", model, time: 0)
+        q.phase = .reveal
+        q.guesses["a"] = QuizGuess(words: ["every", "window", "whisper", "your", "name"], locked: true)
+        q.verdicts = ["a": [true, true, false, true, true]]
+        q.expectedWords = ["every", "window", "whispers", "your", "name"]
+        q.revealedCount = 4
+        model.quiz = q
+        try render("quiz-reveal", model, time: 0)
+        q.phase = .outcome
+        q.phaseStartedAt = .now.addingTimeInterval(-2.5)
+        q.verdicts = ["a": [true, true, true, true, true]]
+        q.roundPoints = ["a": 20]
+        model.quiz = q
+        try render("quiz-outcome", model, time: 0)
+        var duel = QuizState(phase: .duelNext, format: .duel, players: [lea, tom], levels: [])
+        duel.duelWords = 5
+        duel.scores = ["a": 2, "b": 1]
+        model.quiz = duel
+        try render("quiz-duel", model, time: 0)
+        q.phase = .gameOver
+        q.phaseStartedAt = .now.addingTimeInterval(-6)
+        q.scores["a"] = 150
+        q.title = "Légende"
+        q.winnerIDs = ["a"]
+        model.quiz = q
+        try render("quiz-gameover", model, time: 0)
+    }
 }

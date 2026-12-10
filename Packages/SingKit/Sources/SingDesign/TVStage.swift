@@ -27,6 +27,11 @@ public struct TVStageModel {
     public var meters: () -> [Float] = { [] }
     public var live: () -> (points: [LivePitchPoint], score: Int?) = { ([], nil) }
     public var voices: () -> [LiveVoice] = { [] }
+    /// nil while nobody has picked a mode: the TV shows the mode picker.
+    public var mode: AppMode? = .karaoke
+    public var quiz: QuizState?
+    public var quizSettings = QuizSettings()
+    public var quizResumable = false
 
     public init(nowPlaying: NowPlaying, lyrics: Lyrics?, upNext: QueueEntry?, settings: TVDisplaySettings, artwork: Image?, joinURL: String, guestCode: String, preparingProgress: Double?, countdownEnd: Date?, duration: TimeInterval, queuePreview: [QueueEntry]) {
         self.nowPlaying = nowPlaying
@@ -103,6 +108,17 @@ public struct TVStageView: View {
     }
 
     @ViewBuilder private func content(scale: CGFloat) -> some View {
+        switch model.mode {
+        case nil:
+            ModePickerStage(model: model, scale: scale).transition(.blurFade)
+        case .quiz:
+            QuizStage(model: model, scale: scale).transition(.opacity)
+        case .karaoke:
+            karaoke(scale: scale)
+        }
+    }
+
+    @ViewBuilder private func karaoke(scale: CGFloat) -> some View {
         switch model.nowPlaying.state {
         case .idle:
             if let recap = model.recap {

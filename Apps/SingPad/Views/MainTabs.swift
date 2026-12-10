@@ -26,10 +26,10 @@ struct MainTabs: View {
                 NavigationStack { SuggestionsView().toolbar { singerButton } }
             }
             Tab("Stats", systemImage: "chart.bar.xaxis", value: "stats") {
-                NavigationStack { StatsView() }
+                NavigationStack { StatsView().toolbar { ToolbarItem(placement: .topBarLeading) { ModeMenu() } } }
             }
             Tab("Settings", systemImage: "slider.horizontal.3", value: "settings") {
-                NavigationStack { PadSettingsView() }
+                NavigationStack { PadSettingsView().toolbar { ToolbarItem(placement: .topBarLeading) { ModeMenu() } } }
             }
             Tab(value: "search", role: .search) {
                 NavigationStack { PadSearch().toolbar { singerButton } }
@@ -59,7 +59,8 @@ struct MainTabs: View {
         var id: String { u.entryID + "\(u.songsAway)" }
     }
 
-    private var singerButton: some ToolbarContent {
+    @ToolbarContentBuilder private var singerButton: some ToolbarContent {
+        ToolbarItem(placement: .topBarLeading) { ModeMenu() }
         ToolbarItem(placement: .topBarTrailing) {
             Button { pickingSinger = true } label: {
                 if let s = model.currentSinger {
@@ -230,6 +231,10 @@ struct Teleprompter: View {
         m.clockOffset = model.clockOffset
         m.leaderboard = s.leaderboard ?? []
         m.meters = { [model] in model.meters }
+        m.mode = s.effectiveMode == .quiz ? .quiz : .karaoke
+        m.quiz = s.quiz
+        m.quizSettings = s.settings.quiz
+        m.quizResumable = s.quizResumable == true
         return TVStageView(model: m) { model.position }
             .overlay(alignment: .topTrailing) {
                 Button { dismiss() } label: { Image(systemName: "xmark").font(.title2.bold()).padding(14) }.accessibilityLabel("Close")

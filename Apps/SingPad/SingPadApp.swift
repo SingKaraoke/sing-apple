@@ -28,11 +28,15 @@ struct PadRoot: View {
                 ConnectView()
                     .transition(.blurReplace)
             } else {
-                MainTabs()
-                    .transition(.blurReplace)
+                switch model.state.effectiveMode {
+                case nil: ModePickerScreen().transition(.blurReplace)
+                case .quiz: QuizRoot().transition(.blurReplace)
+                case .karaoke: MainTabs().transition(.blurReplace)
+                }
             }
         }
         .animation(.spring(response: 0.6, dampingFraction: 0.85), value: model.saved == nil)
+        .animation(.easeInOut(duration: 0.6), value: model.state.effectiveMode)
         .overlay(alignment: .top) { ToastView() }
         .overlay(alignment: .bottom) {
             if let u = model.updateAvailable {

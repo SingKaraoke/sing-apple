@@ -11,7 +11,7 @@ A home karaoke system. The Mac does all the work: it separates vocals on device 
   - `SingClient`: pad side networking (HTTP, live WebSocket, Bonjour browser)
 - `Apps/SingMac`: the host app with the control window and the TV window
 - `Apps/SingPad`: the iPad and iPhone remote
-- `protocol/`: the pad protocol, shared with the Android app
+- `protocol/`: the pad protocol, shared with the Android app (the lyrics quiz in `protocol/lyrics-quiz.md`)
 - `scripts/`: model conversion and installation
 
 ## Build

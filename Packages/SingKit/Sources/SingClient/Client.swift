@@ -87,6 +87,7 @@ public struct SingAPIClient: Sendable {
     }
     public func stats(_ period: StatsPeriod) async throws -> StatsResponse { try await get("v1/stats", query: [URLQueryItem(name: "period", value: period.rawValue)]) }
     public func singerStats(_ id: SingerID) async throws -> SingerStats { try await get("v1/stats/singers/\(id)") }
+    public func quizStats() async throws -> QuizStats { try await get("v1/quiz/stats") }
     public func suggestions(singer: SingerID?) async throws -> [Suggestion] {
         try await get("v1/suggestions", query: singer.map { [URLQueryItem(name: "singer", value: String($0))] } ?? [])
     }

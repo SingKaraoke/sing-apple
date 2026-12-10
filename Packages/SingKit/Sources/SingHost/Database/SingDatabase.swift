@@ -175,6 +175,39 @@ public final class SingDatabase: Sendable {
                 t.column("action", .text).notNull()
             }
         }
+        m.registerMigration("v4-quiz") { db in
+            try db.create(table: "quizGame") { t in
+                t.autoIncrementedPrimaryKey("id")
+                t.column("uid", .text).notNull().unique()
+                t.column("format", .text).notNull()
+                t.column("players", .text).notNull()
+                t.column("scores", .text).notNull().defaults(to: "{}")
+                t.column("winner", .text)
+                t.column("finale", .text)
+                t.column("startedAt", .datetime).notNull()
+                t.column("endedAt", .datetime)
+                // The whole game while it is suspended, so it can be picked up after a restart.
+                t.column("snapshot", .text)
+            }
+            try db.create(table: "quizRound") { t in
+                t.autoIncrementedPrimaryKey("id")
+                t.belongsTo("quizGame", onDelete: .cascade).notNull()
+                t.column("playerId", .text).notNull()
+                t.column("playerName", .text).notNull()
+                t.column("singerIds", .text).notNull().defaults(to: "[]")
+                t.belongsTo("song", onDelete: .setNull)
+                t.column("level", .integer)
+                t.column("theme", .text)
+                t.column("expected", .text).notNull()
+                t.column("answered", .text).notNull()
+                t.column("verdicts", .text).notNull()
+                t.column("jokers", .text).notNull().defaults(to: "[]")
+                t.column("secondsToLock", .double)
+                t.column("right", .boolean).notNull()
+                t.column("points", .integer).notNull().defaults(to: 0)
+                t.column("at", .datetime).notNull()
+            }
+        }
         return m
     }
 }

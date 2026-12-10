@@ -46,6 +46,11 @@ public final class PlaybackEngine {
     private func applyVolume() { stemMixer.outputVolume = Float(volume * normalization * fade) }
 
     private var recorder: TapRecorder?
+    let quizMixer = AVAudioMixerNode()
+    let quizLoop = AVAudioPlayerNode()
+    let quizShots = [AVAudioPlayerNode(), AVAudioPlayerNode(), AVAudioPlayerNode(), AVAudioPlayerNode()]
+    var quizShotIndex = 0
+    var quizLoopGeneration = 0
     let cueJingle = AVAudioPlayerNode()
     let cueBed = AVAudioPlayerNode()
     let cueMixer = AVAudioMixerNode()
@@ -150,9 +155,38 @@ public final class PlaybackEngine {
         return Double(startFrame + playerTime.sampleTime) / sampleRate
     }
 
+    /// What `ensureSongChain` last had to repair, for the error log.
+    public var lastRepair: String?
+
+    /// A device change can leave the song players unplugged; plug them back before playing.
+    private func ensureSongChain() {
+        let engine = self.engine
+        var broken: [String] = []
+        if engine.outputConnectionPoints(for: instrumental, outputBus: 0).isEmpty { broken.append("instrumental") }
+        if engine.outputConnectionPoints(for: vocals, outputBus: 0).isEmpty { broken.append("vocals") }
+        if engine.outputConnectionPoints(for: stemMixer, outputBus: 0).isEmpty { broken.append("stems") }
+        if engine.outputConnectionPoints(for: timePitch, outputBus: 0).isEmpty { broken.append("timePitch") }
+        guard !broken.isEmpty, let inst = instrumentalFile else { return }
+        lastRepair = broken.joined(separator: ", ")
+        let instrumental = self.instrumental, vocals = self.vocals, stemMixer = self.stemMixer, timePitch = self.timePitch, voc = vocalsFile
+        try? objc {
+            engine.stop()
+            engine.disconnectNodeOutput(instrumental)
+            engine.disconnectNodeOutput(vocals)
+            engine.disconnectNodeOutput(stemMixer)
+            engine.disconnectNodeOutput(timePitch)
+            engine.connect(stemMixer, to: timePitch, format: nil)
+            engine.connect(timePitch, to: engine.mainMixerNode, format: nil)
+            engine.connect(instrumental, to: stemMixer, format: inst.processingFormat)
+            engine.connect(vocals, to: stemMixer, format: voc?.processingFormat ?? inst.processingFormat)
+            engine.prepare()
+        }
+    }
+
     public func play(from time: TimeInterval? = nil) throws {
         guard let inst = instrumentalFile else { return }
         if let time { startFrame = AVAudioFramePosition(max(0, min(time, duration)) * sampleRate) }
+        ensureSongChain()
         if !engine.isRunning { try engine.start() }
         try? mirror?.play(from: Double(startFrame) / sampleRate)
         instrumental.stop()
@@ -234,7 +268,7 @@ extension PlaybackEngine {
                 engine.disconnectNodeOutput(bn)
                 engine.connect(jn, to: mixer, format: j.processingFormat)
                 engine.connect(bn, to: mixer, format: bedBuffer?.format ?? j.processingFormat)
-                engine.connect(mixer, to: engine.mainMixerNode, format: nil)
+                engine.connect(mixer, to: engine.mainMixerNode, fromBus: 0, toBus: engine.mainMixerNode.nextAvailableInputBus, format: nil)
             }
             if !engine.isRunning { try engine.start() }
         } catch { return }
@@ -274,6 +308,105 @@ extension PlaybackEngine {
     }
 
     public var cuePlaying: Bool { cueJingle.isPlaying || cueBed.isPlaying }
+}
+
+/// The quiz's sounds on the song output: short stings over anything, one loop at a time (board, suspense),
+/// and the tape-stop that freezes the song on the missing words.
+extension PlaybackEngine {
+    private func attachQuizNodes() throws {
+        let engine = self.engine, mixer = quizMixer, loop = quizLoop, shots = quizShots
+        try objc {
+            if mixer.engine == nil {
+                engine.attach(mixer)
+                engine.attach(loop)
+                for s in shots { engine.attach(s) }
+                engine.connect(mixer, to: engine.mainMixerNode, fromBus: 0, toBus: engine.mainMixerNode.nextAvailableInputBus, format: nil)
+            }
+        }
+        if !engine.isRunning { try engine.start() }
+    }
+
+    /// A one-shot sound; several can overlap.
+    public func playQuizSound(_ url: URL, volume: Double) {
+        guard let file = try? AVAudioFile(forReading: url) else { return }
+        do { try attachQuizNodes() } catch { return }
+        let node = quizShots[quizShotIndex % quizShots.count]
+        quizShotIndex += 1
+        let engine = self.engine, mixer = quizMixer
+        try? objc {
+            node.stop()
+            engine.disconnectNodeOutput(node)
+            engine.connect(node, to: mixer, format: file.processingFormat)
+        }
+        node.volume = Float(volume)
+        node.scheduleFile(file, at: nil)
+        try? objc { node.play() }
+    }
+
+    /// Loops a sound until another one replaces it or `stopQuizLoop` fades it.
+    public func playQuizLoop(_ url: URL, volume: Double) {
+        guard let file = try? AVAudioFile(forReading: url),
+              let buffer = AVAudioPCMBuffer(pcmFormat: file.processingFormat, frameCapacity: AVAudioFrameCount(file.length)) else { return }
+        try? file.read(into: buffer)
+        do { try attachQuizNodes() } catch { return }
+        quizLoopGeneration += 1
+        let node = quizLoop, engine = self.engine, mixer = quizMixer
+        try? objc {
+            node.stop()
+            engine.disconnectNodeOutput(node)
+            engine.connect(node, to: mixer, format: buffer.format)
+        }
+        node.volume = Float(volume)
+        node.scheduleBuffer(buffer, at: nil, options: .loops)
+        try? objc { node.play() }
+    }
+
+    public func stopQuizLoop(fade: TimeInterval = 0.8) {
+        quizLoopGeneration += 1
+        let gen = quizLoopGeneration, node = quizLoop
+        guard node.engine != nil, node.isPlaying else { return }
+        guard fade > 0 else { node.stop(); return }
+        let from = node.volume
+        Task { @MainActor [weak self] in
+            for i in 1...16 {
+                try? await Task.sleep(for: .seconds(fade / 16))
+                guard let self, self.quizLoopGeneration == gen else { return }
+                node.volume = from * Float(16 - i) / 16
+            }
+            node.stop()
+        }
+    }
+
+    /// Fades the song out (or slows it down like a tape coming to a halt) and pauses it.
+    public func haltSong(tape: Bool, duration: TimeInterval) async {
+        guard isPlaying else { return }
+        let steps = 14
+        let rate0 = timePitch.rate, pitch0 = timePitch.pitch
+        for i in 1...steps {
+            let k = Double(i) / Double(steps)
+            if tape {
+                timePitch.rate = max(1.0 / 32, rate0 * Float(1 - 0.85 * k))
+                timePitch.pitch = pitch0 - Float(1200 * k * k)
+            }
+            fade = max(0, 1 - k * k)
+            try? await Task.sleep(for: .seconds(duration / Double(steps)))
+        }
+        pause()
+        timePitch.rate = rate0
+        timePitch.pitch = pitch0
+        fade = 1
+    }
+
+    /// Lowers the song to silence over `duration`, then stops it.
+    public func fadeOutAndStop(_ duration: TimeInterval) async {
+        let steps = 20
+        for i in 1...steps {
+            fade = 1 - Double(i) / Double(steps)
+            try? await Task.sleep(for: .seconds(duration / Double(steps)))
+        }
+        pause()
+        fade = 1
+    }
 }
 
 /// Built outside the main actor so the audio thread can call it.
@@ -542,7 +675,7 @@ public final class MicEngine {
         // A pitch shifter cannot sit downstream of the live input, so pitch correction takes the same
         // tap-and-replay path as separate mic volumes (about 40 ms more latency).
         let split = (separateMics && format.channelCount > 1) || needsTuner
-        let tapBlock = Self.tap(meter, pitch: livePitch, channels: Array(zip(channelMeters, channelPitch)), sampleRate: format.sampleRate, ring: split ? ring : nil, gains: mixGains)
+        let tapBlock = Self.tap(meter, pitch: livePitch, channels: Array(zip(channelMeters, channelPitch)), sampleRate: format.sampleRate, ring: split ? ring : nil, gains: mixGains, dry: phones.dry)
         let mono = AVAudioFormat(standardFormatWithSampleRate: format.sampleRate, channels: 1)!
         if split, splitSource == nil {
             splitSource = AVAudioSourceNode(format: mono, renderBlock: Self.render(ring))
@@ -680,7 +813,7 @@ public final class MicEngine {
         aggregate = nil
     }
 
-    nonisolated static func tap(_ meter: LevelMeter, pitch: LivePitch, channels: [(LevelMeter, LivePitch)], sampleRate: Double, ring: MonoRing?, gains: MixGains) -> AVAudioNodeTapBlock {
+    nonisolated static func tap(_ meter: LevelMeter, pitch: LivePitch, channels: [(LevelMeter, LivePitch)], sampleRate: Double, ring: MonoRing?, gains: MixGains, dry: DryTaps) -> AVAudioNodeTapBlock {
         { @Sendable buf, _ in
             guard let data = buf.floatChannelData else { return }
             let n = Int(buf.frameLength)
@@ -697,6 +830,10 @@ public final class MicEngine {
             }
             meter.value = loudest
             pitch.process(data[loudestChannel], count: n, sampleRate: buf.format.sampleRate)
+            if dry.active {
+                for c in 0..<count { dry.feed("input-\(c)", data[c], n, buf.format.sampleRate) }
+                dry.feed("input-any", data[loudestChannel], n, buf.format.sampleRate)
+            }
             if let ring {
                 let g = gains.values
                 var mixed = [Float](repeating: 0, count: n)

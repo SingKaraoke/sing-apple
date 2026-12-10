@@ -37,6 +37,8 @@ final class PadModel {
     /// Granted by the owner PIN; kept in memory only.
     var ownerToken: String?
     var meters: [Float] = []
+    /// What the Mac hears each quiz player answer, live.
+    var quizTranscripts: [String: QuizTranscript] = [:]
     @ObservationIgnored private var turnActivity: Activity<TurnAttributes>?
 
     /// Keeps the lock-screen "you're up" activity in step with the queue.
@@ -272,6 +274,8 @@ final class PadModel {
             meters = m.levels
         case .livePitch:
             break
+        case .quizTranscript(let t):
+            quizTranscripts[t.playerID] = t
         case .error(let e):
             toast = e.message
             if e.code == "unauthorized" { disconnect() }

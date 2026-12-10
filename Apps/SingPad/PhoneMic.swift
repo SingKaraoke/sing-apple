@@ -13,6 +13,8 @@ final class PhoneMicSender: @unchecked Sendable {
     private var seq: UInt32 = 0
     private var key = Data()
     private(set) var running = false
+    /// Loudness of the last buffer, 0…1, for the quiz answer screen.
+    private(set) var level: Float = 0
 
     func start(host: String, session: PhoneMicSession) throws {
         stop()
@@ -46,6 +48,11 @@ final class PhoneMicSender: @unchecked Sendable {
     }
 
     private func process(_ buf: AVAudioPCMBuffer) {
+        if let d = buf.floatChannelData?[0], buf.frameLength > 0 {
+            var sum: Float = 0
+            for i in 0..<Int(buf.frameLength) { sum += d[i] * d[i] }
+            level = min(1, sqrt(sum / Float(buf.frameLength)) * 6)
+        }
         guard let converter else { return }
         let ratio = target.sampleRate / buf.format.sampleRate
         guard let out = AVAudioPCMBuffer(pcmFormat: target, frameCapacity: AVAudioFrameCount(Double(buf.frameLength) * ratio) + 32) else { return }

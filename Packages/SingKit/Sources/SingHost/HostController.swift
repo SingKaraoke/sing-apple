@@ -91,6 +91,30 @@ public final class HostController: HostAPI {
     @ObservationIgnored var singerPinAttempts: [SingerID: AttemptGuard] = [:]
     @ObservationIgnored var sleepAssertion: IOPMAssertionID = 0
     public internal(set) var isReplaying = false
+    /// Karaoke or the quiz; nil while every screen asks which one at launch.
+    public internal(set) var mode: AppMode?
+    /// The quiz game in progress, finished or suspended.
+    public internal(set) var quiz: QuizEngine?
+    @ObservationIgnored var quizTask: Task<Void, Never>?
+    @ObservationIgnored var quizListeners: [String: QuizListener] = [:]
+    @ObservationIgnored var quizPool: [QuizCandidate] = []
+    @ObservationIgnored var quizThemeSongs: [String: [SongID]] = [:]
+    @ObservationIgnored var quizBlanks: [QuizBlankPlan] = []
+    @ObservationIgnored var quizBlankIndex = 0
+    @ObservationIgnored var quizLyrics: Lyrics?
+    @ObservationIgnored var quizSongRecord: SongRecord?
+    @ObservationIgnored var quizLocale: Locale?
+    @ObservationIgnored var quizGameRow: Int64?
+    @ObservationIgnored var quizOwnsPlayback = false
+    @ObservationIgnored var quizSwitchPending = false
+    @ObservationIgnored var quizLastTranscript: [String: Date] = [:]
+    @ObservationIgnored var quizLastStateSend = Date.distantPast
+    @ObservationIgnored var quizSkipWait: (() -> Void)?
+    @ObservationIgnored var quizReplayPending = false
+    @ObservationIgnored var quizPausedAt: Double?
+    /// A game left when switching back to karaoke, picked up by "Reprendre la partie".
+    public internal(set) var quizSuspended: QuizEngine?
+    @ObservationIgnored var quizChampion: QuizChampion?
     @ObservationIgnored var howlSince: Date?
     @ObservationIgnored var howlMidi: Float?
     @ObservationIgnored var duckUntil: Date?
@@ -249,6 +273,8 @@ public final class HostController: HostAPI {
         Task { await upgradeLyricsInBackground() }
         if settings.playback.micEnabled, env["SING_NO_MIC"] == nil { await startMic() }
         await restoreResumePoint()
+        await loadQuizMemory()
+        mode = settings.system.askModeAtLaunch ? nil : (AppMode(rawValue: settings.system.lastMode) ?? .karaoke)
         if env["SING_NO_MIC"] == nil { playOpeningJingle() }
         Task { await checkMissingFiles() }
     }
@@ -664,6 +690,8 @@ public final class HostController: HostAPI {
     // MARK: Playback
 
     public func playNext() async {
+        // The karaoke waits while the quiz has the room.
+        guard mode != .quiz else { return }
         discardTake()
         isReplaying = false
         finishCurrentPlay(skipped: nowPlaying.state == .playing || nowPlaying.state == .paused)
@@ -826,6 +854,7 @@ public final class HostController: HostAPI {
     @ObservationIgnored var guideSaveTask: Task<Void, Never>?
 
     func songFinished(skipped: Bool) {
+        if quizOwnsPlayback { quizSongEnded(); return }
         if isReplaying { replayFinished(); return }
         let entry = nowPlaying.entry
         let scored = scoreKeeper.result(track: pitchTrack, upTo: playback.duration, tolerance: scoreTolerance)
@@ -879,6 +908,7 @@ public final class HostController: HostAPI {
         finishCurrentPlay(skipped: skipped, score: usedLoop ? nil : scored.map { Double($0.total) })
         usedLoop = false
         scheduleBroadcast()
+        quizSwitchAfterSongIfPending()
         let hold = max(7, settings.tv.resultSeconds)
         let id = entry?.id
         Task {
@@ -1125,6 +1155,9 @@ public final class HostController: HostAPI {
         state.joinURL = joinURL
         state.funFacts = funFacts.isEmpty ? nil : funFacts
         state.micSources = micSources
+        state.mode = mode
+        state.quiz = quizStateForScreens
+        state.quizResumable = quizSuspended != nil
         return state
     }
 
@@ -1406,6 +1439,9 @@ public final class HostController: HostAPI {
             recordStatus(pad, battery: b)
         case .ping, .auth:
             break
+        case .setMode, .quizStart, .quizResume, .quizChooseTheme, .quizGuess, .quizEditWord, .quizResing, .quizLock, .quizJoker,
+             .quizFinale, .quizOverride, .quizControl, .quizClaim:
+            try await handleQuiz(message, from: pad)
         }
     }
 

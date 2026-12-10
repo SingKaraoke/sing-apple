@@ -149,4 +149,80 @@ public struct PartySettingsSections: View {
     }
 }
 
+
+/// "La Suite !" settings, on the Mac and the host tablets. `system` is given only where launch behaviour may change.
+public struct QuizSettingsSections: View {
+    @Binding var quiz: QuizSettings
+    var system: Binding<SystemSettings>?
+
+    public init(quiz: Binding<QuizSettings>, system: Binding<SystemSettings>? = nil) {
+        _quiz = quiz
+        self.system = system
+    }
+
+    public var body: some View {
+        Section {
+            if let system {
+                Toggle("Demander le mode à l'ouverture", isOn: system.askModeAtLaunch)
+            }
+            Toggle("Passer au quiz après la chanson en cours", isOn: $quiz.switchAfterSong)
+            Picker("Niveaux du Parcours", selection: $quiz.levels) {
+                Text("10 à 30 (court)").tag([10, 20, 30])
+                Text("10 à 50").tag([10, 20, 30, 40, 50])
+            }
+            Toggle("Quitte ou double à la fin", isOn: $quiz.finale)
+            Toggle("Défi du tenant du titre après un Parcours", isOn: $quiz.championChallenge)
+            Stepper("Tous ensemble : \(quiz.partyRounds) manches", value: $quiz.partyRounds, in: 3...20)
+            Toggle("Points partiels (mots justes)", isOn: $quiz.partialPoints)
+        } header: { Text("La Suite !") }
+        Section("Réponses") {
+            Picker("Juge", selection: $quiz.strictness) {
+                Text("Strict : mot pour mot").tag(QuizStrictness.strict)
+                Text("Juste : même son").tag(QuizStrictness.fair)
+                Text("Indulgent : petites fautes").tag(QuizStrictness.lenient)
+            }
+            Picker("Temps pour répondre", selection: $quiz.answerSeconds) {
+                Text("Illimité").tag(0.0)
+                ForEach([15.0, 20, 30, 45, 60], id: \.self) { Text("\(Int($0)) s").tag($0) }
+            }
+            Toggle("Valider en maintenant le bouton", isOn: $quiz.holdToLock)
+            Toggle("Montrer le nombre de lettres", isOn: $quiz.showLetterCount)
+            Toggle("Montrer la réponse en direct sur la TV", isOn: $quiz.showLiveGuessOnTV)
+            Stepper("Joker Deux mots : \(quiz.jokers.deuxMots)", value: $quiz.jokers.deuxMots, in: 0...5)
+            Stepper("Joker Initiales : \(quiz.jokers.initiales)", value: $quiz.jokers.initiales, in: 0...5)
+            Stepper("Joker Réécoute : \(quiz.jokers.reecoute)", value: $quiz.jokers.reecoute, in: 0...5)
+        }
+        Section {
+            Picker("Révélation", selection: $quiz.revealPace) {
+                Text("Mot par mot, avec suspense").tag(QuizRevealPace.suspense)
+                Text("Tout d'un coup").tag(QuizRevealPace.quick)
+            }
+            Toggle("Arrêt façon bande magnétique", isOn: $quiz.tapeStop)
+            Toggle("Projecteurs sur la TV", isOn: $quiz.spotlights)
+            Picker("Musique avant le blanc", selection: $quiz.leadInSeconds) {
+                Text("20 s").tag(20.0)
+                Text("30 s").tag(30.0)
+                Text("40 s").tag(40.0)
+                Text("60 s").tag(60.0)
+            }
+            Picker("La suite après la réponse", selection: $quiz.playOutSeconds) {
+                Text("10 s").tag(10.0)
+                Text("20 s").tag(20.0)
+                Text("30 s").tag(30.0)
+            }
+            VStack(alignment: .leading) {
+                Text("Volume des sons du quiz : \(Int(quiz.soundsVolume * 100)) %")
+                Slider(value: $quiz.soundsVolume, in: 0...1)
+            }
+            Picker("Ne pas reprendre une chanson avant", selection: $quiz.avoidRepeatsDays) {
+                Text("Pas de limite").tag(0.0)
+                Text("7 jours").tag(7.0)
+                Text("30 jours").tag(30.0)
+                Text("90 jours").tag(90.0)
+            }
+        } header: { Text("Spectacle") } footer: {
+            Text("La reconnaissance vocale tourne sur le Mac, sans internet une fois le modèle de dictée téléchargé.")
+        }
+    }
+}
 #endif
