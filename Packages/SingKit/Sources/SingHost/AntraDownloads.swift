@@ -273,7 +273,9 @@ public final class AntraDownloadCoordinator {
             guard response.statusCode == 200 else { throw AntraError(statusCode: response.statusCode, message: "Antra did not accept the login session.") }
         } catch {
             loggedIn = false
-            throw AntraError(statusCode: 401, code: "SESSION_NOT_ESTABLISHED", message: "Antra accepted the login request but the session is still unauthorized. Check the saved username/password.")
+            let cookieNames = (cookieStorage.cookies(for: Self.baseURL) ?? []).map(\.name).sorted()
+            let summary = cookieNames.isEmpty ? "no session cookie was stored" : "stored cookie names: \(cookieNames.joined(separator: ", "))"
+            throw AntraError(statusCode: 401, code: "SESSION_NOT_ESTABLISHED", message: "Antra accepted the login request, but /api/auth/me rejected the session (\(summary)).")
         }
     }
 
@@ -305,10 +307,12 @@ public final class AntraDownloadCoordinator {
             request.setValue(Self.baseURL.appending(path: "/").absoluteString, forHTTPHeaderField: "Referer")
         }
         request.setValue(accept, forHTTPHeaderField: "Accept")
+        attachStoredCookies(to: &request)
         while !Task.isCancelled {
             do {
                 let (data, response) = try await session.data(for: request)
                 guard let http = response as? HTTPURLResponse else { throw AntraError(message: "Antra returned an invalid response.") }
+                storeResponseCookies(from: http, for: request.url ?? Self.baseURL)
                 if http.statusCode == 401, allowAuthRetry, !path.hasPrefix("/api/auth/") {
                     loggedIn = false
                     do {
@@ -342,6 +346,21 @@ public final class AntraDownloadCoordinator {
             }
         }
         throw CancellationError()
+    }
+
+    private func attachStoredCookies(to request: inout URLRequest) {
+        guard let url = request.url,
+              let value = HTTPCookie.requestHeaderFields(with: cookieStorage.cookies(for: url) ?? [])["Cookie"] else { return }
+        request.setValue(value, forHTTPHeaderField: "Cookie")
+    }
+
+    private func storeResponseCookies(from response: HTTPURLResponse, for url: URL) {
+        let headers = response.allHeaderFields.reduce(into: [String: String]()) { result, pair in
+            result[String(describing: pair.key)] = String(describing: pair.value)
+        }
+        for cookie in HTTPCookie.cookies(withResponseHeaderFields: headers, for: url) {
+            cookieStorage.setCookie(cookie)
+        }
     }
 
     private func download(jobID: String, index: Int, track: CatalogTrack) async throws -> URL {
