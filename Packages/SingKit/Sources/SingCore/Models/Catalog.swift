@@ -8,13 +8,16 @@ public struct CatalogTrack: Codable, Sendable, Hashable, Identifiable {
     public var album: String?
     public var durationMs: Int
     public var artworkURL: String?
+    /// A provider page that Antra can resolve into a downloadable audio file.
+    public var downloadURL: String?
     public var isrc: String?
     public var sources: [String]
     public var year: Int?
     public var explicit: Bool?
 
-    public init(id: String, title: String, artist: String, album: String?, durationMs: Int, artworkURL: String?, isrc: String?, sources: [String], year: Int?, explicit: Bool? = nil) {
+    public init(id: String, title: String, artist: String, album: String?, durationMs: Int, artworkURL: String?, isrc: String?, sources: [String], year: Int?, explicit: Bool? = nil, downloadURL: String? = nil) {
         self.explicit = explicit
+        self.downloadURL = downloadURL
         self.id = id
         self.title = title
         self.artist = artist
@@ -57,6 +60,7 @@ public enum CatalogSearch {
             var collectionName: String?
             var trackTimeMillis: Int?
             var artworkUrl100: String?
+            var trackViewUrl: String?
             var releaseDate: String?
             var trackExplicitness: String?
         }
@@ -90,7 +94,7 @@ public enum CatalogSearch {
             return r.results.compactMap { t in
                 guard let id = t.trackId, let name = t.trackName, let artist = t.artistName else { return nil }
                 return CatalogTrack(id: "am:\(id)", title: name, artist: artist, album: t.collectionName, durationMs: t.trackTimeMillis ?? 0,
-                                    artworkURL: t.artworkUrl100?.replacingOccurrences(of: "100x100", with: "600x600"), isrc: nil, sources: ["Apple Music"], year: t.releaseDate.flatMap { Int($0.prefix(4)) }, explicit: t.trackExplicitness == "explicit")
+                                    artworkURL: t.artworkUrl100?.replacingOccurrences(of: "100x100", with: "600x600"), isrc: nil, sources: ["Apple Music"], year: t.releaseDate.flatMap { Int($0.prefix(4)) }, explicit: t.trackExplicitness == "explicit", downloadURL: t.trackViewUrl)
             }
         }()
         async let deezer: [CatalogTrack] = {
@@ -99,7 +103,7 @@ public enum CatalogSearch {
             guard let (d, _) = try? await session.data(from: c.url!), let r = try? JSONDecoder().decode(Deezer.self, from: d) else { return [] }
             return (r.data ?? []).map { t in
                 CatalogTrack(id: "dz:\(t.id)", title: t.title, artist: t.artist.name, album: t.album?.title, durationMs: (t.duration ?? 0) * 1000,
-                             artworkURL: t.album?.cover_big, isrc: t.isrc, sources: ["Deezer"], year: nil, explicit: t.explicit_lyrics)
+                             artworkURL: t.album?.cover_big, isrc: t.isrc, sources: ["Deezer"], year: nil, explicit: t.explicit_lyrics, downloadURL: "https://www.deezer.com/track/\(t.id)")
             }
         }()
         return merge(await apple, await deezer)
@@ -120,6 +124,7 @@ public enum CatalogSearch {
                 if let j = index[k] {
                     out[j].sources = Array(Set(out[j].sources + t.sources)).sorted()
                     out[j].isrc = out[j].isrc ?? t.isrc
+                    out[j].downloadURL = out[j].downloadURL ?? t.downloadURL
                     out[j].year = out[j].year ?? t.year
                     if out[j].durationMs == 0 { out[j].durationMs = t.durationMs }
                     if t.explicit == true { out[j].explicit = true }

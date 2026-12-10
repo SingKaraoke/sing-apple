@@ -25,6 +25,8 @@ struct SettingsPane: View {
     @State private var modelsTick = 0
     @State private var exporting = false
     @State private var confirmReset = false
+    @State private var antraPassword = ""
+    @State private var antraCredentialStatus: String?
 
     var body: some View {
         Form {
@@ -51,6 +53,52 @@ struct SettingsPane: View {
                 }
                 Text("Music files saved in this folder are imported automatically. A requested song that arrives is queued for whoever asked for it.")
                     .font(.caption).foregroundStyle(.secondary)
+            }
+            Section("Automatic song downloads") {
+                Toggle("Download missing songs from Antra", isOn: Binding(get: { host.antraDownloads.enabled }, set: { host.antraDownloads.enabled = $0 }))
+                Text("A specific song search or a song request is added to a persistent queue. Sing! waits for Antra’s queue, downloads the FLAC, and imports it automatically.")
+                    .font(.caption).foregroundStyle(.secondary)
+                TextField("Antra username", text: Binding(get: { host.antraDownloads.username }, set: { host.antraDownloads.username = $0 }))
+                    .textContentType(.username)
+                    .autocorrectionDisabled()
+                SecureField(host.antraDownloads.passwordIsStored ? "New Antra password (leave blank to keep saved)" : "Antra password", text: $antraPassword)
+                    .textContentType(.password)
+                HStack {
+                    Button("Save credentials") {
+                        do {
+                            try host.antraDownloads.saveCredentials(username: host.antraDownloads.username, password: antraPassword)
+                            antraPassword = ""
+                            antraCredentialStatus = "Credentials saved securely."
+                        } catch { antraCredentialStatus = error.localizedDescription }
+                    }
+                    .disabled(antraPassword.isEmpty)
+                    if host.antraDownloads.passwordIsStored {
+                        Button("Remove saved password", role: .destructive) {
+                            host.antraDownloads.clearCredentials()
+                            antraCredentialStatus = "Saved password removed."
+                        }
+                    }
+                    if let antraCredentialStatus { Text(antraCredentialStatus).font(.caption).foregroundStyle(.secondary) }
+                }
+                if let message = host.antraDownloads.message {
+                    Text(message).font(.caption).foregroundStyle(.secondary)
+                }
+                ForEach(host.antraDownloads.items.suffix(6)) { item in
+                    HStack {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(item.track.title).lineLimit(1)
+                            Text(item.detail).font(.caption).foregroundStyle(.secondary).lineLimit(2)
+                        }
+                        Spacer()
+                        if item.state == .failed {
+                            Button("Retry") { host.antraDownloads.retry(item.id) }
+                        } else if item.state == .downloading || item.state == .waiting {
+                            ProgressView().controlSize(.small)
+                        } else {
+                            Image(systemName: "checkmark.circle.fill").foregroundStyle(.green)
+                        }
+                    }
+                }
             }
             TVDisplaySettingsSections(tv: $host.settings.tv, languages: languages)
             Section("Audio") {

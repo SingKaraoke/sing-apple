@@ -313,7 +313,7 @@ struct RequestSheet: View {
                 Text(track.artist).foregroundStyle(.secondary)
                 Text("Found on \(track.sources.joined(separator: " and "))").font(.caption).foregroundStyle(.secondary)
             }
-            Text("This song is not on the Mac yet. Request it and the host sees it in the queue screen.")
+            Text("This song is not on the Mac yet. Request it and the host will download it from Antra, then add it to the library automatically.")
                 .multilineTextAlignment(.center)
                 .foregroundStyle(.secondary)
             Button {

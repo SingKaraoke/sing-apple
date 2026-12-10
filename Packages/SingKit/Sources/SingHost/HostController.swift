@@ -15,6 +15,7 @@ public final class HostController: HostAPI {
     public let paths: SingPaths
     public let database: SingDatabase
     public let library: LibraryStore
+    public let antraDownloads: AntraDownloadCoordinator
     public let lyricsService: LyricsService
     public let stats: StatsService
     let separation: SeparationQueue
@@ -144,6 +145,7 @@ public final class HostController: HostAPI {
         Self.installBundledModels(into: paths.models)
         database = try SingDatabase.open(at: paths.database)
         library = LibraryStore(db: database, paths: paths)
+        antraDownloads = AntraDownloadCoordinator(paths: paths)
         stats = StatsService(db: database)
         let model = modelURL ?? Self.locateModel(paths: paths)
         separation = SeparationQueue(library: library, paths: paths, modelURL: model)
@@ -214,6 +216,8 @@ public final class HostController: HostAPI {
         await reloadLibrary()
         await reloadSingers()
         await loadRequests()
+        antraDownloads.onDownloaded = { [weak self] url in await self?.importFiles([url]) }
+        antraDownloads.start()
         await loadOwnerPIN()
         await loadEvicted()
         await loadSongPrefs()
@@ -1193,6 +1197,14 @@ public final class HostController: HostAPI {
             !(family && t.explicit == true) &&
             !(t.isrc.map(isrcs.contains) ?? false) && !owned.contains(normalizeForMatch(t.title) + "|" + normalizeForMatch(Self.firstArtist(t.artist)))
         }
+        let normalizedQuery = Self.catalogMatchKey(q)
+        if normalizedQuery.count >= 5,
+           let exactIntent = catalog.first(where: { track in
+               let title = Self.catalogMatchKey(track.title)
+               return title.count >= 4 && (normalizedQuery.contains(title) || title.contains(normalizedQuery))
+           }) {
+            antraDownloads.enqueue(exactIntent)
+        }
         return SearchResponse(songs: mapped, total: mapped.count, catalog: catalog)
     }
 
@@ -1212,6 +1224,11 @@ public final class HostController: HostAPI {
         a.components(separatedBy: CharacterSet(charactersIn: ",&;")).first?.trimmingCharacters(in: .whitespaces) ?? a
     }
 
+    static func catalogMatchKey(_ value: String) -> String {
+        value.folding(options: [.diacriticInsensitive, .caseInsensitive], locale: .current)
+            .components(separatedBy: CharacterSet.alphanumerics.inverted).joined()
+    }
+
     public private(set) var requests: [SongRequest] = []
 
     func loadRequests() async {
@@ -1227,6 +1244,7 @@ public final class HostController: HostAPI {
     }
 
     public func addRequest(_ track: CatalogTrack, singerIDs: [SingerID]) {
+        antraDownloads.enqueue(track, retryImported: true)
         if let i = requests.firstIndex(where: { $0.track.id == track.id }) {
             requests[i].votes += 1
             for s in singers where singerIDs.contains(s.id) && !requests[i].singers.contains(s) { requests[i].singers.append(s) }
