@@ -210,8 +210,7 @@ public final class AntraDownloadCoordinator {
                         "format": "lossless-16",
                         "start_index": downloadIndex,
                         "end_index": downloadIndex + 1,
-                        "client_packaging": false,
-                        "source": "sing-app"
+                        "client_packaging": false
                     ])
                     guard let createdID = created["job_id"] as? String else { throw AntraError(message: "Antra did not return a job ID.") }
                     jobID = createdID
@@ -355,8 +354,9 @@ public final class AntraDownloadCoordinator {
                 guard (200..<300).contains(http.statusCode) else {
                     let bodyObject = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any]
                     let code = http.value(forHTTPHeaderField: "X-Antra-Error-Code")
-                    let detail = (bodyObject?["message"] as? String) ?? (bodyObject?["error"] as? String)
-                    let message = detail.map { "\($0) (\(method) \(path), HTTP \(http.statusCode))" } ?? "Antra returned HTTP \(http.statusCode) for \(method) \(path)."
+                    let detail = (bodyObject?["detail"] as? String) ?? (bodyObject?["message"] as? String) ?? (bodyObject?["error"] as? String)
+                    let codeSuffix = code.map { " [\($0)]" } ?? ""
+                    let message = detail.map { "\($0) (\(method) \(path), HTTP \(http.statusCode)\(codeSuffix))" } ?? "Antra returned HTTP \(http.statusCode) for \(method) \(path)\(codeSuffix)."
                     let retry = http.value(forHTTPHeaderField: "Retry-After").flatMap { Int($0) }.map { max(2, min(60, $0)) }
                     let position = http.value(forHTTPHeaderField: "X-Antra-Queue-Position").flatMap { Int($0) }
                     throw AntraError(statusCode: http.statusCode, code: code, message: message, retryAfter: retry, queuePosition: position)
