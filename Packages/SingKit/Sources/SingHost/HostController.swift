@@ -240,7 +240,12 @@ public final class HostController: HostAPI {
         await reloadLibrary()
         await reloadSingers()
         await loadRequests()
-        antraDownloads.onDownloaded = { [weak self] url in await self?.importFiles([url]) }
+        antraDownloads.watchFolderProvider = { [weak self] in self?.watchFolder }
+        antraDownloads.onDownloaded = { [weak self] url in
+            guard let self else { return }
+            if self.watchFolder == url.deletingLastPathComponent() { self.knownWatchFiles.insert(url.path) }
+            await self.importFiles([url])
+        }
         antraDownloads.start()
         await loadOwnerPIN()
         await loadEvicted()

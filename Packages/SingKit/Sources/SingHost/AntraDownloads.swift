@@ -53,6 +53,7 @@ public final class AntraDownloadCoordinator {
     private var storedCookies: [HTTPCookie] = []
     private var worker: Task<Void, Never>?
     private var loggedIn = false
+    var watchFolderProvider: (() -> URL?)?
     private var lastLoginResponseSummary = "login response not recorded"
     private var lastAuthMeCookieNamesSent: [String] = []
     var onDownloaded: ((URL) async -> Void)?
@@ -260,7 +261,7 @@ public final class AntraDownloadCoordinator {
             } catch let error as AntraError where error.statusCode == 401 || error.statusCode == 403 {
                 loggedIn = false
                 try await ensureLogin()
-            } catch let error as AntraError where error.statusCode != nil {
+            } catch let error as AntraError {
                 throw error
             } catch {
                 set(index, state: .downloading, detail: "Retrying the FLAC download…")
@@ -426,14 +427,22 @@ public final class AntraDownloadCoordinator {
         guard data.count > 4, String(decoding: data.prefix(4), as: UTF8.self) == "fLaC" else {
             throw AntraError(message: "Antra's response was not a FLAC file.")
         }
-        try FileManager.default.createDirectory(at: outputFolder, withIntermediateDirectories: true)
+        let watchFolder = watchFolderProvider?()
+        let destinationFolder = watchFolder ?? outputFolder
         let idHash = SHA256.hash(data: Data(track.id.utf8)).prefix(4).map { String(format: "%02x", $0) }.joined()
         let name = Self.safeFilename("\(track.artist) - \(track.title)") + " (\(idHash)).flac"
-        let destination = outputFolder.appendingPathComponent(name)
-        let temporary = outputFolder.appendingPathComponent(".\(UUID().uuidString).download")
-        try data.write(to: temporary, options: .atomic)
-        if FileManager.default.fileExists(atPath: destination.path) { try FileManager.default.removeItem(at: destination) }
-        try FileManager.default.moveItem(at: temporary, to: destination)
+        let destination = destinationFolder.appendingPathComponent(name)
+        let temporary = destinationFolder.appendingPathComponent(".\(UUID().uuidString).download")
+        do {
+            try FileManager.default.createDirectory(at: destinationFolder, withIntermediateDirectories: true)
+            try data.write(to: temporary, options: .atomic)
+            if FileManager.default.fileExists(atPath: destination.path) { try FileManager.default.removeItem(at: destination) }
+            try FileManager.default.moveItem(at: temporary, to: destination)
+        } catch {
+            try? FileManager.default.removeItem(at: temporary)
+            let folderName = watchFolder == nil ? "Antra Downloads" : "Watch folder"
+            throw AntraError(message: "Could not save the FLAC in the \(folderName): \(error.localizedDescription)")
+        }
         return destination
     }
 

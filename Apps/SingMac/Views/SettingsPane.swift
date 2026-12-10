@@ -58,6 +58,8 @@ struct SettingsPane: View {
                 Toggle("Download missing songs from Antra", isOn: Binding(get: { host.antraDownloads.enabled }, set: { host.antraDownloads.enabled = $0 }))
                 Text("A specific song search or a song request is added to a persistent queue. Sing! waits for Antra’s queue, downloads the FLAC, and imports it automatically.")
                     .font(.caption).foregroundStyle(.secondary)
+                Text(host.watchFolder.map { "Downloaded FLAC files are saved in the Watch folder: \($0.path)" } ?? "Without a Watch folder, downloaded FLAC files are saved in ~/Library/Application Support/Sing/Antra Downloads.")
+                    .font(.caption).foregroundStyle(.secondary).textSelection(.enabled)
                 TextField("Antra username", text: Binding(get: { host.antraDownloads.username }, set: { host.antraDownloads.username = $0 }))
                     .textContentType(.username)
                     .autocorrectionDisabled()
