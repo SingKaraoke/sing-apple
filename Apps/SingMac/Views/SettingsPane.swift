@@ -72,6 +72,10 @@ struct SettingsPane: View {
                         } catch { antraCredentialStatus = error.localizedDescription }
                     }
                     .disabled(antraPassword.isEmpty)
+                    Button("Test connection") {
+                        Task { await host.antraDownloads.testConnection() }
+                    }
+                    .disabled(!host.antraDownloads.passwordIsStored)
                     if host.antraDownloads.passwordIsStored {
                         Button("Remove saved password", role: .destructive) {
                             host.antraDownloads.clearCredentials()

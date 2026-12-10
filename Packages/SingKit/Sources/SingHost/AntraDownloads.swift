@@ -52,6 +52,7 @@ public final class AntraDownloadCoordinator {
 
     private let outputFolder: URL
     private let session: URLSession
+    private let cookieStorage: HTTPCookieStorage
     private var worker: Task<Void, Never>?
     private var loggedIn = false
     var onDownloaded: ((URL) async -> Void)?
@@ -62,7 +63,10 @@ public final class AntraDownloadCoordinator {
         enabled = UserDefaults.standard.object(forKey: Self.enabledKey) as? Bool ?? true
         let configuration = URLSessionConfiguration.ephemeral
         configuration.httpCookieAcceptPolicy = .always
-        configuration.httpCookieStorage = HTTPCookieStorage()
+        configuration.httpShouldSetCookies = true
+        let cookies = HTTPCookieStorage()
+        configuration.httpCookieStorage = cookies
+        cookieStorage = cookies
         session = URLSession(configuration: configuration)
         if let data = UserDefaults.standard.data(forKey: Self.queueKey),
            let saved = try? JSONDecoder().decode([AntraDownloadItem].self, from: data) {
@@ -123,6 +127,19 @@ public final class AntraDownloadCoordinator {
     public func start() {
         persist()
         startWorkerIfReady()
+    }
+
+    public func testConnection() async {
+        message = "Checking the Antra session…"
+        loggedIn = false
+        do {
+            try await ensureLogin()
+            let count = cookieStorage.cookies(for: Self.baseURL)?.count ?? 0
+            message = "Connected to Antra. The login session is valid (\(count) session cookie(s))."
+        } catch {
+            loggedIn = false
+            message = "Antra login failed: \(error.localizedDescription)"
+        }
     }
 
     private func startWorkerIfReady() {
@@ -249,8 +266,15 @@ public final class AntraDownloadCoordinator {
             return
         }
         guard let password = Self.readPassword() else { throw AntraError(message: "Add the Antra password in Sing! Settings.") }
-        let _ = try await post("/api/auth/login", json: ["username": username, "password": password])
+        _ = try await post("/api/auth/login", json: ["username": username, "password": password])
         loggedIn = true
+        do {
+            let (_, response) = try await perform(path: "/api/auth/me", method: "GET", allowAuthRetry: false)
+            guard response.statusCode == 200 else { throw AntraError(statusCode: response.statusCode, message: "Antra did not accept the login session.") }
+        } catch {
+            loggedIn = false
+            throw AntraError(statusCode: 401, code: "SESSION_NOT_ESTABLISHED", message: "Antra accepted the login request but the session is still unauthorized. Check the saved username/password.")
+        }
     }
 
     private func post(_ path: String, json: [String: Any]) async throws -> [String: Any] {
@@ -270,19 +294,30 @@ public final class AntraDownloadCoordinator {
         return object
     }
 
-    private func perform(path: String, method: String, body: Data? = nil) async throws -> (Data, HTTPURLResponse) {
+    private func perform(path: String, method: String, body: Data? = nil, timeoutInterval: TimeInterval = 60, allowAuthRetry: Bool = true, accept: String = "application/json") async throws -> (Data, HTTPURLResponse) {
         var request = URLRequest(url: Self.baseURL.appending(path: path))
         request.httpMethod = method
-        request.timeoutInterval = 60
+        request.timeoutInterval = timeoutInterval
         if let body {
             request.httpBody = body
             request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+            request.setValue(Self.baseURL.absoluteString, forHTTPHeaderField: "Origin")
+            request.setValue(Self.baseURL.appending(path: "/").absoluteString, forHTTPHeaderField: "Referer")
         }
-        request.setValue("application/json", forHTTPHeaderField: "Accept")
+        request.setValue(accept, forHTTPHeaderField: "Accept")
         while !Task.isCancelled {
             do {
                 let (data, response) = try await session.data(for: request)
                 guard let http = response as? HTTPURLResponse else { throw AntraError(message: "Antra returned an invalid response.") }
+                if http.statusCode == 401, allowAuthRetry, !path.hasPrefix("/api/auth/") {
+                    loggedIn = false
+                    do {
+                        try await ensureLogin()
+                    } catch {
+                        throw AntraError(statusCode: 401, code: "AUTH_REFRESH_FAILED", message: "Antra returned HTTP 401 for \(method) \(path), and re-login failed: \(error.localizedDescription)")
+                    }
+                    return try await perform(path: path, method: method, body: body, timeoutInterval: timeoutInterval, allowAuthRetry: false, accept: accept)
+                }
                 if http.statusCode >= 500 {
                     message = "Antra is temporarily unavailable; the queue will keep retrying."
                     try await Task.sleep(for: .seconds(10))
@@ -291,7 +326,8 @@ public final class AntraDownloadCoordinator {
                 guard (200..<300).contains(http.statusCode) else {
                     let bodyObject = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any]
                     let code = http.value(forHTTPHeaderField: "X-Antra-Error-Code")
-                    let message = (bodyObject?["message"] as? String) ?? (bodyObject?["error"] as? String) ?? "Antra returned HTTP \(http.statusCode)."
+                    let detail = (bodyObject?["message"] as? String) ?? (bodyObject?["error"] as? String)
+                    let message = detail.map { "\($0) (\(method) \(path), HTTP \(http.statusCode))" } ?? "Antra returned HTTP \(http.statusCode) for \(method) \(path)."
                     let retry = http.value(forHTTPHeaderField: "Retry-After").flatMap { Int($0) }.map { max(2, min(60, $0)) }
                     let position = http.value(forHTTPHeaderField: "X-Antra-Queue-Position").flatMap { Int($0) }
                     throw AntraError(statusCode: http.statusCode, code: code, message: message, retryAfter: retry, queuePosition: position)
@@ -310,13 +346,10 @@ public final class AntraDownloadCoordinator {
 
     private func download(jobID: String, index: Int, track: CatalogTrack) async throws -> URL {
         let path = "/api/jobs/\(jobID)/tracks/\(index)/download"
-        var request = URLRequest(url: Self.baseURL.appending(path: path))
-        request.timeoutInterval = 300
-        let (data, response) = try await session.data(for: request)
-        guard let http = response as? HTTPURLResponse else { throw AntraError(message: "Antra returned an invalid file response.") }
+        let (data, http) = try await perform(path: path, method: "GET", timeoutInterval: 300, accept: "*/*")
         guard (200..<300).contains(http.statusCode) else {
             if http.statusCode >= 500 { throw URLError(.badServerResponse) }
-            throw AntraError(statusCode: http.statusCode, code: http.value(forHTTPHeaderField: "X-Antra-Error-Code"), message: "Antra could not provide the FLAC file (HTTP \(http.statusCode)).")
+            throw AntraError(statusCode: http.statusCode, code: http.value(forHTTPHeaderField: "X-Antra-Error-Code"), message: "Antra could not provide the FLAC file.")
         }
         guard data.count > 4, String(decoding: data.prefix(4), as: UTF8.self) == "fLaC" else {
             throw AntraError(message: "Antra's response was not a FLAC file.")
