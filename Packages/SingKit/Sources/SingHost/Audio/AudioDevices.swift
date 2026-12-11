@@ -73,6 +73,13 @@ public enum AudioDevices {
         return AudioObjectSetPropertyData(id, &addr, 0, nil, UInt32(MemoryLayout<UInt32>.size), &f) == noErr
     }
 
+    /// The I/O buffer of the device an engine node drives, in frames.
+    @discardableResult
+    public static func setBufferSize(unit: AudioUnit, frames: UInt32) -> Bool {
+        var f = frames
+        return AudioUnitSetProperty(unit, kAudioDevicePropertyBufferFrameSize, kAudioUnitScope_Global, 0, &f, UInt32(MemoryLayout<UInt32>.size)) == noErr
+    }
+
     @discardableResult
     public static func assign(_ id: AudioDeviceID, to unit: AudioUnit) -> Bool {
         var dev = id
