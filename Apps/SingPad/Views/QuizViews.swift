@@ -143,7 +143,7 @@ struct QuizRoot: View {
                 } else {
                     QuizPostGame(q: q) { homeAfterGame = q.gameID }
                 }
-            } else if let iso = model.myQuizPlayers(q).first(where: q.isIsolated) {
+            } else if let iso = model.myQuizPlayers(q).first(where: q.isIsolated), !model.myQuizPlayers(q).contains(where: q.currentPlayerIDs.contains) {
                 QuizIsolatedScreen(q: q, playerID: iso)
             } else if let me = model.answering(q) {
                 QuizPupitre(q: q, playerID: me)
@@ -472,7 +472,7 @@ struct QuizThemeChoice: View {
     var body: some View {
         VStack(spacing: 24) {
             let who = q.currentPlayerIDs.first.flatMap(q.player)?.name ?? "Le joueur"
-            Text(mine ? "Choisissez un thème" : "\(who) choisit un thème…").font(.title.bold())
+            Text(mine ? "\(who), choisissez un thème" : "\(who) choisit un thème…").font(.title.bold())
             if q.format == .match {
                 Text("Plus le thème vaut de points, plus il manque de mots. Tout juste : les points ; une erreur : 0.").font(.callout).opacity(0.75)
             }
@@ -550,7 +550,7 @@ struct QuizSongChoicePane: View {
             } else if q.stage == .finale {
                 Text("La finale").font(.title2.bold()).foregroundStyle(QuizLook.gold)
             }
-            Text(mine ? "Choisissez votre chanson" : "\(who) choisit sa chanson…").font(.title.bold())
+            Text(mine ? "\(who), choisissez votre chanson" : "\(who) choisit sa chanson…").font(.title.bold())
             HStack(spacing: 24) {
                 ForEach(q.songChoices ?? []) { song in
                     Button { model.send(.quizChooseTheme(themeID: "song-\(song.id)")) } label: {
@@ -583,6 +583,13 @@ struct QuizIsolatedScreen: View {
             Text("Vous êtes isolé, ne regardez pas").font(.system(size: 46, weight: .black, design: .rounded)).multilineTextAlignment(.center)
             Text("\(q.player(playerID)?.name ?? "") chantera la même chanson juste après.\nTournez-vous et attendez votre tour.")
                 .font(.title3).opacity(0.8).multilineTextAlignment(.center)
+            // One tablet for both players: the one who sings now takes it.
+            ForEach(q.currentPlayerIDs.compactMap(q.player).filter { $0.padID == nil }) { p in
+                Button { model.send(.quizClaim(playerID: p.id)) } label: {
+                    Label("C'est à moi de chanter : \(p.name)", systemImage: "hand.raised.fill")
+                }
+                .buttonStyle(.glassProminent)
+            }
             if model.isHost {
                 Button { model.send(.quizControl(q.paused ? .resume : .pause)) } label: {
                     Label(q.paused ? "Reprendre" : "Pause", systemImage: q.paused ? "play.fill" : "pause.fill")
@@ -726,7 +733,7 @@ struct QuizAnswerPane: View {
             .padding(.horizontal, 20).padding(.vertical, 12)
             .glassEffect(.regular, in: .capsule)
             if editing == nil {
-                Text("Un mot mal compris ? Touchez sa case pour le corriger, puis « Je valide ».").font(.callout).opacity(0.7)
+                Text("Un mot mal compris ? Touchez sa case pour le corriger, puis « Je valide mes paroles ».").font(.callout).opacity(0.7)
             }
         }
     }

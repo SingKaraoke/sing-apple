@@ -46,6 +46,12 @@ func plan(_ words: [String], start: Double = 100) -> QuizBlankPlan {
         QuizJudge.judge(expected: e.split(separator: " ").map(String.init), answered: a.split(separator: " ").map(String.init), strictness: s, language: lang)
     }
 
+    /// Found on the tablet: "all zzz need" was all right for "all I need", "all I" sounding like "all".
+    @Test func shortWordCannotHideInItsNeighbour() {
+        #expect(j("all I need is a beauty", "all zzz need is a beauty", .fair, "en") == [true, false, true, true, true, true])
+        #expect(j("all I need", "all need", .fair, "en") == [true, false, true])
+    }
+
     @Test func exactAnswerIsRight() {
         #expect(j("je t'aime encore", "je t'aime encore") == [true, true, true])
     }

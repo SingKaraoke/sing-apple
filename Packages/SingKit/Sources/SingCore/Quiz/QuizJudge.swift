@@ -26,7 +26,9 @@ public enum QuizJudge {
                 for ki in 1...3 where i + ki <= n {
                     for kj in 1...3 where j + kj <= m {
                         let e = exp[i..<(i + ki)].joined(), a = ans[j..<(j + kj)].joined()
-                        guard !e.isEmpty, same(e, a, strictness: strictness, language: lang) else { continue }
+                        // Several expected words heard as one sound only when spelled the same: their phonetic key
+                        // drops short vowel words ("all I" sounds like "all"), which would forgive a missing word.
+                        guard !e.isEmpty, ki == 1 ? same(e, a, strictness: strictness, language: lang) : e == a else { continue }
                         let v = ki + best[i + ki][j + kj]
                         if v > b { b = v; s = (ki, -kj) }
                     }
