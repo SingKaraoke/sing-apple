@@ -12,7 +12,7 @@ settings:
     SWIFT_VERSION: "6.0"
     MARKETING_VERSION: "0.5.16"
     OTHER_SWIFT_FLAGS: "-Xfrontend -disable-dynamic-actor-isolation"
-    CURRENT_PROJECT_VERSION: "2"
+    CURRENT_PROJECT_VERSION: "5"
     DEVELOPMENT_TEAM: ""
 packages:
   SingKit:
