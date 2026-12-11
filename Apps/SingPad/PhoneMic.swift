@@ -3,7 +3,7 @@ import Network
 import SingClient
 import SingCore
 
-/// Streams this device's microphone to the Mac as a wireless mic (24 kHz mono, 20 ms UDP packets).
+/// Streams this device's microphone to the Mac as a wireless mic (24 kHz mono, 5 ms UDP packets).
 final class PhoneMicSender: @unchecked Sendable {
     private let engine = AVAudioEngine()
     private var connection: NWConnection?
@@ -20,8 +20,8 @@ final class PhoneMicSender: @unchecked Sendable {
         stop()
         key = Data(base64Encoded: session.key) ?? Data()
         let av = AVAudioSession.sharedInstance()
-        try av.setCategory(.playAndRecord, mode: .voiceChat, options: [.defaultToSpeaker, .allowBluetoothHFP])
-        try av.setPreferredIOBufferDuration(0.01)
+        try av.setCategory(.playAndRecord, mode: .measurement, options: [.defaultToSpeaker, .allowBluetoothHFP])
+        try av.setPreferredIOBufferDuration(0.005)
         try av.setActive(true)
         let c = NWConnection(host: NWEndpoint.Host(host), port: NWEndpoint.Port(rawValue: UInt16(session.port))!, using: .udp)
         c.start(queue: .global(qos: .userInteractive))
@@ -29,7 +29,7 @@ final class PhoneMicSender: @unchecked Sendable {
         let input = engine.inputNode
         let format = input.outputFormat(forBus: 0)
         converter = AVAudioConverter(from: format, to: target)
-        input.installTap(onBus: 0, bufferSize: 480, format: format, block: Self.tap(self))
+        input.installTap(onBus: 0, bufferSize: 256, format: format, block: Self.tap(self))
         try engine.start()
         running = true
     }
@@ -65,12 +65,12 @@ final class PhoneMicSender: @unchecked Sendable {
         }
         guard let ch = out.int16ChannelData?[0] else { return }
         pending.append(UnsafeBufferPointer(start: ch, count: Int(out.frameLength)))
-        while pending.count >= 960 {
+        while pending.count >= 240 {
             var packet = key
             var s = seq.bigEndian
             packet.append(Data(bytes: &s, count: 4))
-            packet.append(pending.prefix(960))
-            pending.removeFirst(960)
+            packet.append(pending.prefix(240))
+            pending.removeFirst(240)
             seq &+= 1
             connection?.send(content: packet, completion: .idempotent)
         }
