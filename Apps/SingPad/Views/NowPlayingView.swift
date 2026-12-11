@@ -79,28 +79,9 @@ struct LyricsCard: View {
         TimelineView(.animation(minimumInterval: 1 / 30)) { _ in
             let t = model.position
             VStack(alignment: .leading, spacing: 10) {
-                if let lyrics = model.lyrics, lyrics.kind != .plain, let p = lyrics.breakProgress(at: t) {
-                    CountdownDots(progress: p, scale: 0.46)
-                        .frame(minHeight: 60)
-                        .accessibilityLabel("Instrumental")
-                } else if let lyrics = model.lyrics, lyrics.kind != .plain {
-                    let i = lyrics.lineIndex(at: t + 0.15) ?? -1
-                    if i >= 0 {
-                        let voice = model.state.settings.tv.showSingerNames ? lyrics.voiceIndex(of: lyrics.lines[i]).map { Color(hex: VoicePalette.hex[$0 % VoicePalette.hex.count]) } : nil
-                        KaraokeLineView(segments: lyrics.lines[i].segments, time: t, font: theme.lyricFont(size: 26), wordSpacing: 7,
-                                        sung: voice ?? .white, dim: (voice ?? .white).opacity(0.45), glow: voice ?? .white,
-                                        wipe: lyrics.kind >= .word || model.state.settings.tv.estimatedWordWipe)
-                            .id(i)
-                            .transition(.push(from: .bottom))
-                    } else {
-                        Text("♪").font(theme.lyricFont(size: 26)).opacity(0.6)
-                    }
-                    if i >= 0, let tr = lyrics.lines[i].translation {
-                        Text(tr).font(.system(size: 18, weight: .semibold)).italic().opacity(0.75)
-                    }
-                    if lyrics.lines.indices.contains(i + 1), !lyrics.hasBreak(before: i + 1) {
-                        Text(lyrics.lines[i + 1].text).font(theme.lyricFont(size: 18)).opacity(0.5)
-                    }
+                if let lyrics = model.lyrics, lyrics.kind != .plain, !lyrics.lines.isEmpty {
+                    LyricsColumn(lyrics: lyrics, time: t, settings: cardSettings, scale: 0.42)
+                        .frame(height: 200)
                 } else {
                     Text(model.state.nowPlaying.currentLine ?? "Lyrics show here while you sing").font(theme.lyricFont(size: 22)).opacity(0.8)
                 }
@@ -109,6 +90,15 @@ struct LyricsCard: View {
             .padding(20)
             .glassEffect(.regular, in: RoundedRectangle(cornerRadius: 26))
         }
+    }
+
+    private var cardSettings: TVDisplaySettings {
+        var tv = model.state.settings.tv
+        tv.lyricSize = 64
+        tv.contextLines = 1
+        tv.showPreviousLine = true
+        tv.showNextLine = true
+        return tv
     }
 }
 

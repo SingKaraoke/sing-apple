@@ -644,10 +644,6 @@ public final class MicEngine {
     private func startOnce(macMic: Bool) throws {
         if !macMic, inputTouched { rebuildEngine() }
         usesMacMic = macMic
-        // A short hardware buffer on the speakers' device: the voice comes back about 5 ms after it arrives.
-        if let out = AudioDevices.device(uid: outputUID)?.id ?? AudioDevices.defaultDevice(input: false) {
-            AudioDevices.setBufferSize(out, frames: 256)
-        }
         if !macMic { return try startPhonesOnly() }
         inputTouched = true
         // On macOS one engine drives one device: a chosen mic and output are joined in a private aggregate.
@@ -738,6 +734,7 @@ public final class MicEngine {
         configured = true
         tunerOn = useTuner
         applyGain()
+        shrinkIOBuffer()
         try objc { engine.prepare() }
         do {
             try engine.start()
@@ -764,7 +761,14 @@ public final class MicEngine {
         inputTouched = false
     }
 
+    /// 128 frames (under 3 ms at 48 kHz) instead of the default 512, so the voice leaves the speakers sooner.
+    private func shrinkIOBuffer() {
+        if let unit = engine.outputNode.audioUnit { AudioDevices.setBufferSize(unit: unit, frames: 128) }
+        if usesMacMic, let unit = engine.inputNode.audioUnit { AudioDevices.setBufferSize(unit: unit, frames: 128) }
+    }
+
     private func startPhonesOnly() throws {
+        if let o = AudioDevices.device(uid: outputUID), let unit = engine.outputNode.audioUnit { AudioDevices.assign(o.id, to: unit) }
         let rate = engine.outputNode.outputFormat(forBus: 0).sampleRate
         let stereo = AVAudioFormat(standardFormatWithSampleRate: rate > 0 ? rate : 48000, channels: 2)!
         let phoneFormat = AVAudioFormat(standardFormatWithSampleRate: PhoneMicReceiver.sampleRate, channels: 1)!
@@ -800,6 +804,7 @@ public final class MicEngine {
         configured = true
         tunerOn = useTuner
         applyGain()
+        shrinkIOBuffer()
         try objc { engine.prepare() }
         try engine.start()
         isRunning = true
@@ -879,6 +884,8 @@ public final class MixGains: @unchecked Sendable {
 }
 
 /// Hands the mixed mics from the input tap to the playback graph, with a small cushion.
+/// With `window` set, it also measures the smallest backlog left after each read over that many samples
+/// and skips whatever stays above `cushion`, so a Wi-Fi burst or clock drift never leaves the voice late.
 final class MonoRing: @unchecked Sendable {
     private let lock = NSLock()
     private var buf = [Float](repeating: 0, count: 1 << 15)
@@ -886,11 +893,15 @@ final class MonoRing: @unchecked Sendable {
     private var available = 0
     private let cushion: Int
     private let ceiling: Int
+    private let window: Int
+    private var lowWater = Int.max
+    private var sinceCheck = 0
 
     /// Keeps about `cushion` samples queued and drops the oldest audio once more than `ceiling` pile up.
-    init(cushion: Int = 1536, ceiling: Int = 4608) {
+    init(cushion: Int = 1536, ceiling: Int = 4608, window: Int = 0) {
         self.cushion = cushion
         self.ceiling = ceiling
+        self.window = window
     }
 
     func write(_ s: [Float]) {
@@ -899,11 +910,7 @@ final class MonoRing: @unchecked Sendable {
                 buf[(readPos + available) % buf.count] = x
                 if available < buf.count { available += 1 } else { readPos = (readPos + 1) % buf.count }
             }
-            if available > ceiling {
-                let drop = available - cushion
-                readPos = (readPos + drop) % buf.count
-                available -= drop
-            }
+            if available > ceiling { skip(available - cushion) }
         }
     }
 
@@ -914,7 +921,28 @@ final class MonoRing: @unchecked Sendable {
             for i in n..<count { out[i] = 0 }
             readPos = (readPos + n) % buf.count
             available -= n
+            guard window > 0 else { return }
+            lowWater = min(lowWater, available)
+            sinceCheck += count
+            if sinceCheck >= window {
+                if lowWater > cushion { skip(lowWater - cushion) }
+                lowWater = Int.max
+                sinceCheck = 0
+            }
         }
+    }
+
+    /// Drops `n` of the oldest samples, crossfading over the cut so it does not click.
+    private func skip(_ n: Int) {
+        let fade = min(32, available - n)
+        let size = buf.count
+        for i in 0..<max(0, fade) {
+            let t = Float(i + 1) / Float(fade + 1)
+            let a = buf[(readPos + i) % size], b = buf[(readPos + n + i) % size]
+            buf[(readPos + n + i) % size] = a * (1 - t) + b * t
+        }
+        readPos = (readPos + n) % size
+        available -= n
     }
 }
 

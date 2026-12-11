@@ -13,8 +13,8 @@ final class PhoneMicReceiver: @unchecked Sendable {
     final class Device: @unchecked Sendable {
         let padID: String
         let name: String
-        /// 12 ms of cushion against Wi-Fi jitter, never more than 35 ms behind: late audio is dropped, not queued.
-        let ring = MonoRing(cushion: 288, ceiling: 840)
+        /// About 10 ms of slack against Wi-Fi jitter, trimmed back every quarter second, never more than 40 ms behind.
+        let ring = MonoRing(cushion: 240, ceiling: 960, window: 6000)
         let pitch = LivePitch()
         let meter = LevelMeter()
         var lastPacket = Date.distantPast
