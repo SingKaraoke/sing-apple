@@ -479,7 +479,8 @@ public struct QuizEngine: Codable, Sendable {
         for (id, p) in points { state.scores[id, default: 0] += p }
         awarded = points
         state.roundPoints = points
-        state.winnerIDs = nil
+        // The finale is played by the match winner, who stays the winner.
+        if state.stage != .finale { state.winnerIDs = nil }
         pendingLogs = state.currentPlayerIDs.map { id in
             QuizRoundLog(playerID: id, songID: state.song?.id, level: roundLevel, theme: state.themes.first { $0.id == state.chosenThemeID }?.name,
                          expected: expected, answered: state.guesses[id]?.words ?? [], verdicts: state.verdicts?[id] ?? [],

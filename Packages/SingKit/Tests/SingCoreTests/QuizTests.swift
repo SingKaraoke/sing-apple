@@ -26,6 +26,11 @@ func quizSong(_ id: SongID, plays: Int = 0, year: Int? = 1985, genre: String? = 
     return QuizCandidate(song: s, lyrics: l)
 }
 
+/// `#expect` cannot hold a mutating call; this can.
+func ck(_ condition: Bool, _ comment: Comment? = nil, sourceLocation: SourceLocation = #_sourceLocation) {
+    #expect(condition, comment, sourceLocation: sourceLocation)
+}
+
 func players(_ n: Int) -> [QuizPlayer] {
     (0..<n).map { QuizPlayer(id: "p\($0)", name: ["Ana", "Bob", "Cléo", "Dan"][$0 % 4], colorHex: QuizPlayer.palette[$0], singerIDs: [Int64($0 + 1)]) }
 }
@@ -371,7 +376,7 @@ func plan(_ words: [String], start: Double = 100) -> QuizBlankPlan {
         var e = engine(.ensemble)
         e.beginRound(blank: plan(["a", "b"]), lyrics: quizLyrics(["x"]), language: "fr", now: now)
         e.stop(now: now)
-        #expect(e.closeShownRound(now: now) == nil)
+        ck(e.closeShownRound(now: now) == nil)
         e.suspend(now: now)
         _ = e.resume(now: now)
         #expect(e.state.round == 0)
@@ -493,10 +498,10 @@ func plan(_ words: [String], start: Double = 100) -> QuizBlankPlan {
     /// A themes-round turn: the current player picks the theme worth `points`, keeps the first of two songs, answers.
     func pick(_ e: inout QuizEngine, _ points: Int, right: Bool) {
         if e.state.phase != .board { e.showBoard(e.state.themes.isEmpty ? matchThemes() : e.state.themes, now: now) }
-        #expect(e.chooseTheme("t\(points)"))
+        ck(e.chooseTheme("t\(points)"))
         e.offerSongs([QuizSong(id: Int64(100 + points), title: "A", artist: "X"), QuizSong(id: Int64(200 + points), title: "B", artist: "Y")], now: now)
         #expect(e.state.phase == .songChoice)
-        #expect(e.chooseSong(Int64(100 + points)) != nil)
+        ck(e.chooseSong(Int64(100 + points)) != nil)
         let n = QuizEngine.themeWords[points]!.lowerBound
         let words = (0..<n).map { "mot\($0)" }
         round(&e, words, answers: [e.state.currentPlayerIDs[0]: right ? words.joined(separator: " ") : "faux"])
@@ -518,7 +523,7 @@ func plan(_ words: [String], start: Double = 100) -> QuizBlankPlan {
         pick(&e, 40, right: false)
         _ = e.next(now: now)
         pick(&e, 50, right: false)
-        #expect(e.next(now: now) == .newSong)
+        ck(e.next(now: now) == .newSong)
         e.setSegments([4, 4, 4])
         return e
     }
@@ -533,20 +538,20 @@ func plan(_ words: [String], start: Double = 100) -> QuizBlankPlan {
         pick(&e, 30, right: true)
         #expect(e.wordRange == 4...5 || e.state.phase == .playOut)
         #expect(e.state.scores["p1"] == 30)
-        #expect(e.next(now: now) == .board)
+        ck(e.next(now: now) == .board)
         #expect(e.state.themes.count == 4)
         #expect(!e.state.themes.contains { $0.points == 30 })
         #expect(e.state.currentPlayerIDs == ["p0"])
         pick(&e, 50, right: false)
         #expect(e.state.scores["p0"] == 0)
-        #expect(e.next(now: now) == .board)
+        ck(e.next(now: now) == .board)
         #expect(e.state.currentPlayerIDs == ["p1"])
         pick(&e, 10, right: true)
         _ = e.next(now: now)
         pick(&e, 20, right: true)
         #expect(e.state.scores["p0"] == 20)
         // Four songs played: the shared song, the player behind first, the other isolated.
-        #expect(e.next(now: now) == .newSong)
+        ck(e.next(now: now) == .newSong)
         #expect(e.state.stage == .common)
         #expect(e.state.phase == .roundIntro)
         #expect(e.state.turnOrder == ["p0", "p1"])
@@ -578,8 +583,8 @@ func plan(_ words: [String], start: Double = 100) -> QuizBlankPlan {
         #expect(e.state.jokersLeft["p0"] == QuizJokerCounts(deuxMots: 0, initiales: 0, reecoute: 2))
         e.beginRound(blank: plan(["a", "b"]), lyrics: quizLyrics(["x"]), language: "fr", now: now)
         e.stop(now: now)
-        #expect(e.useJoker("p0", .reecoute, now: now) == .replay)
-        #expect(e.useJoker("p0", .initiales, now: now) == nil)
+        ck(e.useJoker("p0", .reecoute, now: now) == .replay)
+        ck(e.useJoker("p0", .initiales, now: now) == nil)
         #expect(e.state.jokersLeft["p0"]?.reecoute == 1)
     }
 
@@ -608,19 +613,21 @@ func plan(_ words: [String], start: Double = 100) -> QuizBlankPlan {
     @Test func sharedSongStopsAtTheFirstWrongWordAndCountsConsecutiveWords() {
         var e = matchAtCommon()
         #expect(e.state.currentPlayerIDs == ["p0"])
-        #expect(line(&e, ["a", "b", "c", "d"], "a b c d") == .nextBlank)
+        ck(line(&e, ["a", "b", "c", "d"], "a b c d") == .nextBlank)
         #expect(e.state.scores["p0"] == 24)
         #expect(e.state.segment == 1)
         // After the lead-in the lyrics are gone: only the slots are left.
-        round(&e, ["e", "f", "g", "h"], answers: ["p0": "e x g h"])
+        round(&e, ["e", "f", "g", "h"], answers: ["p0": "e f g h"])
         #expect(e.state.lines == [])
+        ck(e.next(now: now) == .nextBlank)
+        round(&e, ["i", "j", "k", "l"], answers: ["p0": "i j k x"])
         // The reveal stops on the wrong word and shows it.
-        #expect(e.revealLimit == 2)
-        #expect(e.state.revealedCount == 2)
-        #expect(e.state.roundPoints?["p0"] == 1)
-        #expect(e.state.scores["p0"] == 25)
+        #expect(e.revealLimit == 4)
+        #expect(e.state.revealedCount == 4)
+        #expect(e.state.roundPoints?["p0"] == 3)
+        #expect(e.state.scores["p0"] == 31)
         // The turn passes to the challenger, from the same start, the holder isolated now.
-        #expect(e.next(now: now) == .nextBlank)
+        ck(e.next(now: now) == .nextBlank)
         #expect(e.state.currentPlayerIDs == ["p1"])
         #expect(e.state.isolatedIDs == ["p0"])
         #expect(e.state.segment == 0)
@@ -631,7 +638,7 @@ func plan(_ words: [String], start: Double = 100) -> QuizBlankPlan {
         var e = matchAtCommon()
         _ = line(&e, ["a", "b", "c", "d"], "a b c d")
         _ = line(&e, ["e", "f", "g", "h"], "e f g h")
-        #expect(line(&e, ["i", "j", "k", "l"], "i j k l") == .nextBlank)
+        ck(line(&e, ["i", "j", "k", "l"], "i j k l") == .nextBlank)
         #expect(e.state.scores["p0"] == 32)
         // The challenger has 30 and needs 3 words to pass 32.
         round(&e, ["a", "b", "c", "d"], answers: ["p1": "a b c d"])
@@ -639,7 +646,7 @@ func plan(_ words: [String], start: Double = 100) -> QuizBlankPlan {
         #expect(e.revealLimit == 3)
         #expect(e.state.revealedCount == 3)
         #expect(e.state.scores["p1"] == 33)
-        #expect(e.next(now: now) == .songChoice)
+        ck(e.next(now: now) == .songChoice)
         #expect(e.state.winnerIDs == ["p1"])
         #expect(e.state.champion?.playerID == "p1")
         #expect(e.state.champion?.streak == 1)
@@ -659,7 +666,7 @@ func plan(_ words: [String], start: Double = 100) -> QuizBlankPlan {
         round(&e, ["a", "b", "c", "d"], answers: ["p1": "a b x d"])
         #expect(e.state.bellRang != true)
         #expect(e.state.scores["p1"] == 32)
-        #expect(e.next(now: now) == .gameOver)
+        ck(e.next(now: now) == .gameOver)
         #expect(e.state.winnerIDs == ["p0"])
         #expect(e.state.title == "Garde son titre")
         #expect(e.state.champion?.playerID == "p0")
@@ -677,7 +684,7 @@ func plan(_ words: [String], start: Double = 100) -> QuizBlankPlan {
         }
         e.setSegments([4, 4])
         // The challenger is behind and misses straight away; the holder is ahead: the bell, no singing needed.
-        #expect(line(&e, ["a", "b", "c", "d"], "x") == .gameOver)
+        ck(line(&e, ["a", "b", "c", "d"], "x") == .gameOver)
         #expect(e.state.event?.kind == "bell")
         #expect(e.state.winnerIDs == ["p0"])
         #expect(e.state.champion?.streak == 3)
@@ -695,7 +702,7 @@ func plan(_ words: [String], start: Double = 100) -> QuizBlankPlan {
         e.setSegments([4, 4, 4])
         _ = line(&e, ["a", "b", "c", "d"], "x")
         #expect(e.state.currentPlayerIDs == ["p1"])
-        #expect(e.next(now: now) == .songChoice || e.state.stage == .finale)
+        ck(e.next(now: now) == .songChoice || e.state.stage == .finale)
         return e
     }
 
@@ -715,15 +722,15 @@ func plan(_ words: [String], start: Double = 100) -> QuizBlankPlan {
         #expect(e.state.stage == .finale)
         #expect(e.state.finaleValues == [1000, 2000, 5000, 10000, 20000])
         #expect(e.wordRange == 2...3)
-        #expect(step(&e, right: true) == .finaleOffer)
+        ck(step(&e, right: true) == .finaleOffer)
         #expect(e.state.finaleSecured == 1000)
         #expect(e.state.finaleStep == 1)
         #expect(e.wordRange == 3...5)
-        #expect(e.finaleChoice(play: true, now: now) == .nextBlank)
-        #expect(step(&e, right: true) == .finaleOffer)
+        ck(e.finaleChoice(play: true, now: now) == .nextBlank)
+        ck(step(&e, right: true) == .finaleOffer)
         // Totals, not added: the second step secures 2 000, not 3 000.
         #expect(e.state.finaleSecured == 2000)
-        #expect(e.finaleChoice(play: false, now: now) == .gameOver)
+        ck(e.finaleChoice(play: false, now: now) == .gameOver)
         #expect(e.state.phase == .gameOver)
         #expect(e.state.finaleSecured == 2000)
         #expect(e.state.banks?["p1"] == 2000)
@@ -739,7 +746,7 @@ func plan(_ words: [String], start: Double = 100) -> QuizBlankPlan {
         _ = step(&e, right: true)
         _ = e.finaleChoice(play: true, now: now)
         #expect(e.wordRange == 6...8)
-        #expect(step(&e, right: false) == .gameOver)
+        ck(step(&e, right: false) == .gameOver)
         #expect(e.state.finaleSecured == 2000)
         #expect(e.state.banks?["p1"] == 2000)
     }
@@ -750,16 +757,16 @@ func plan(_ words: [String], start: Double = 100) -> QuizBlankPlan {
         e.revealSong(e.chooseSong(900)!, now: now)
         e.beginRound(blank: plan(["un", "deux"]), lyrics: quizLyrics(["x"]), language: "fr", now: now)
         e.stop(now: now)
-        #expect(e.useJoker("p1", .initiales, now: now) == .initials)
-        #expect(e.useJoker("p1", .initiales, now: now) == nil)
-        #expect(e.useJoker("p1", .deuxMots, now: now) == nil)
+        ck(e.useJoker("p1", .initiales, now: now) == .initials)
+        ck(e.useJoker("p1", .initiales, now: now) == nil)
+        ck(e.useJoker("p1", .deuxMots, now: now) == nil)
     }
 
     @Test func doubleOrNothingAfterTheLastStep() {
         func play(_ right: Bool, double: Bool = true) -> QuizEngine {
             var e = atFinale { $0.doubleOrNothing = double }
             for _ in 0..<4 {
-                #expect(step(&e, right: true) == .finaleOffer)
+                ck(step(&e, right: true) == .finaleOffer)
                 _ = e.finaleChoice(play: true, now: now)
             }
             let last = step(&e, right: true)
@@ -770,7 +777,7 @@ func plan(_ words: [String], start: Double = 100) -> QuizBlankPlan {
             #expect(e.state.finaleStake == 40000)
             #expect(e.wordRange == QuizEngine.doubleWords)
             _ = e.finaleChoice(play: true, now: now)
-            #expect(step(&e, right: right) == .gameOver)
+            ck(step(&e, right: right) == .gameOver)
             return e
         }
         #expect(play(true).state.finaleSecured == 40000)
@@ -785,9 +792,9 @@ func plan(_ words: [String], start: Double = 100) -> QuizBlankPlan {
         _ = e.finaleChoice(play: true, now: now)
         round(&e, ["un", "deux", "trois"], answers: ["p1": "un deux trucs"])
         #expect(e.state.finaleSecured == 1000)
-        #expect(e.override("p1", index: 2, correct: true, now: now))
+        ck(e.override("p1", index: 2, correct: true, now: now))
         #expect(e.state.finaleSecured == 2000)
-        #expect(e.override("p1", index: 2, correct: false, now: now))
+        ck(e.override("p1", index: 2, correct: false, now: now))
         #expect(e.state.finaleSecured == 1000)
     }
 
@@ -795,10 +802,10 @@ func plan(_ words: [String], start: Double = 100) -> QuizBlankPlan {
         var e = matchAtCommon()
         _ = line(&e, ["a", "b", "c", "d"], "a b c d")
         #expect(e.state.scores["p0"] == 24)
-        round(&e, ["e", "f", "g", "h"], answers: ["p0": "e f"])
+        round(&e, ["e", "f", "g", "h"], answers: ["p0": "e f g h"])
         e.suspend(now: now)
         var back = try JSONDecoder().decode(QuizEngine.self, from: JSONEncoder().encode(e))
-        #expect(back.resume(now: now) == .newSong)
+        ck(back.resume(now: now) == .newSong)
         #expect(back.state.segment == 0)
         #expect(back.state.scores["p0"] == 20)
     }
@@ -948,5 +955,71 @@ func plan(_ words: [String], start: Double = 100) -> QuizBlankPlan {
         #expect(partial.jokers == QuizJokerCounts(deuxMots: 0, initiales: 1, reecoute: 1))
         #expect(partial.levels == [10, 20, 30, 40, 50])
         #expect(partial.tapeStop)
+    }
+}
+
+// MARK: Languages
+
+@Suite struct QuizLanguageTests {
+    func ok(_ expected: [String], _ answered: String, _ language: String, _ strictness: QuizStrictness = .fair) -> Bool {
+        QuizJudge.allRight(QuizJudge.judge(expected: expected, answered: [answered], strictness: strictness, language: language))
+    }
+
+    @Test func detectsTheLyricsLanguageOverAWrongHint() {
+        let fr = "Je t'attendrai à la porte du garage\nEt nous partirons ensemble sur la route du soleil\nQuand la nuit tombera sur la ville"
+        #expect(QuizJudge.detectLanguage(fr, hint: "en") == "fr")
+        #expect(QuizJudge.detectLanguage("君の名前を呼んでいる\n夜空に星が輝いて", hint: "en") == "ja")
+        #expect(QuizJudge.detectLanguage("Bajo la luna llena cantamos juntos hasta que salga el sol", hint: nil) == "es")
+        #expect(QuizJudge.detectLanguage("Ich gehe heute Nacht durch die leeren Straßen der Stadt", hint: "fr") == "de")
+        // Too little text to tell: the stored language decides.
+        #expect(QuizJudge.detectLanguage("oh", hint: "it") == "it")
+    }
+
+    @Test func french() {
+        #expect(ok(["je", "t'aime", "encore"], "je t'aime encore", "fr"))
+        #expect(ok(["où", "es-tu"], "ou es tu", "fr"))
+        #expect(!ok(["je", "t'aime", "encore"], "je t'aime toujours", "fr"))
+    }
+
+    @Test func english() {
+        #expect(ok(["don't", "stop", "believing"], "dont stop believing", "en"))
+        #expect(!ok(["hold", "the", "line"], "hold the door", "en"))
+    }
+
+    @Test func spanish() {
+        #expect(ok(["mi", "corazón", "late"], "mi corazon late", "es"))
+        #expect(ok(["¿dónde", "estás?"], "donde estas", "es"))
+        #expect(!ok(["mi", "corazón"], "mi canción", "es"))
+    }
+
+    @Test func german() {
+        #expect(ok(["über", "Nacht"], "über nacht", "de"))
+        #expect(ok(["über", "die", "Straße"], "uber die strasse", "de", .lenient))
+        #expect(!ok(["ich", "liebe", "dich"], "ich hasse dich", "de"))
+    }
+
+    @Test func japaneseKanjiKanaAndRomaji() {
+        // The recognizer may write kanji, kana or romaji: all meet through the Latin reading.
+        #expect(ok(["東京"], "東京", "ja"))
+        #expect(ok(["東京"], "とうきょう", "ja"))
+        #expect(ok(["東京"], "tokyo", "ja"))
+        #expect(ok(["さくら"], "サクラ", "ja"))
+        #expect(!ok(["東京"], "大阪", "ja"))
+        // Words without spaces are cut by the tokenizer, so a phrase fills several slots.
+        let words = QuizJudge.tokens("君の名前", language: "ja")
+        #expect(words.count >= 2)
+        #expect(words.joined() == "君の名前")
+        #expect(QuizJudge.allRight(QuizJudge.judge(expected: words, answered: ["君の名前"], strictness: .fair, language: "ja")))
+    }
+
+    @Test func spacelessLinesAreCutIntoTimedWords() {
+        let segs = [LyricSegment(text: "君の", start: 10, end: 10.6, endsWord: false), LyricSegment(text: "名前", start: 10.6, end: 11.4)]
+        let line = LyricLine(id: 0, start: 10, end: 11.4, segments: segs)
+        let w = QuizPlanner.timedWords(of: line)
+        #expect(w.count >= 2)
+        #expect(w.map(\.text).joined() == "君の名前")
+        #expect(w.last?.end == 11.4)
+        // Latin lyrics keep their written words.
+        #expect(QuizPlanner.words(of: quizLyrics(["on chante encore"]).lines[0]) == ["on", "chante", "encore"])
     }
 }
