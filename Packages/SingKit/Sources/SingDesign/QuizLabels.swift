@@ -4,8 +4,7 @@ import SingCore
 public extension QuizFormat {
     var title: String {
         switch self {
-        case .parcours: "Le Parcours"
-        case .duel: "Le Duel"
+        case .match: "Le Match"
         case .ensemble: "Tous ensemble"
         case .entrainement: "Entraînement"
         }
@@ -13,8 +12,7 @@ public extension QuizFormat {
 
     var subtitle: String {
         switch self {
-        case .parcours: "Un joueur ou une équipe, des niveaux de plus en plus durs, deux thèmes à chaque fois."
-        case .duel: "Deux joueurs sur la même chanson, des blancs de plus en plus longs."
+        case .match: "Le tenant du titre contre un challenger : les thèmes, la chanson commune, puis la finale."
         case .ensemble: "Tout le monde répond en secret sur sa tablette, puis on révèle."
         case .entrainement: "Sans points, jokers illimités, la chanson de votre choix."
         }
@@ -22,10 +20,19 @@ public extension QuizFormat {
 
     var symbol: String {
         switch self {
-        case .parcours: "stairs"
-        case .duel: "person.2.fill"
+        case .match: "trophy.fill"
         case .ensemble: "person.3.sequence.fill"
         case .entrainement: "figure.mind.and.body"
+        }
+    }
+}
+
+public extension QuizMatchStage {
+    var title: String {
+        switch self {
+        case .themes: "Les thèmes"
+        case .common: "La chanson commune"
+        case .finale: "La finale"
         }
     }
 }
@@ -79,6 +86,8 @@ public extension QuizPhase {
         switch self {
         case .intro: "Générique"
         case .board: "Choix du thème"
+        case .songChoice: "Choix de la chanson"
+        case .roundIntro: "La suite du match"
         case .songReveal: "La chanson"
         case .playing: "Ça chante"
         case .approach: "Ça approche"
@@ -88,7 +97,7 @@ public extension QuizPhase {
         case .reveal: "Révélation"
         case .outcome: "Résultat"
         case .playOut: "La suite"
-        case .finaleOffer: "Quitte ou double ?"
+        case .finaleOffer: "Je m'arrête ou je continue ?"
         case .duelNext: "Manche suivante"
         case .gameOver: "Fin de partie"
         case .suspended: "En pause"

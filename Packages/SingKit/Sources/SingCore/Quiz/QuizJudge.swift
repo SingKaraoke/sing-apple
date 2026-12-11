@@ -1,4 +1,5 @@
 import Foundation
+import NaturalLanguage
 
 /// Decides which sung words match the lyrics. Pure, so every rule is unit tested.
 public enum QuizJudge {
@@ -6,8 +7,10 @@ public enum QuizJudge {
     /// form ("aujourd'hui" and "aujourd hui"), or a number written in digits ("2" and "deux").
     public static func judge(expected: [String], answered: [String], strictness: QuizStrictness, language: String?) -> [Bool] {
         let lang = Substring((language ?? "en").prefix(2).lowercased())
-        let exp = expected.map { compact(expand(normalize($0), language: lang)) }
-        let ans = answered.flatMap { normalize($0).split(separator: " ").map(String.init) }
+        // Scripts other than Latin are compared through their Latin reading, so kanji, kana and romaji meet.
+        let exp = expected.map { compact(expand(normalize(latin($0, language: lang)), language: lang)) }
+        let ans = answered.flatMap { tokens($0, language: language) }.map { latin($0, language: lang) }
+            .flatMap { normalize($0).split(separator: " ").map(String.init) }
             .flatMap { expand($0, language: lang).split(separator: " ").map(String.init) }
             .filter { !$0.isEmpty }
         let n = exp.count, m = ans.count
@@ -98,7 +101,89 @@ public enum QuizJudge {
     }
 
     public static func phonetic(_ s: String, language: Substring) -> String {
-        language == "fr" ? frenchKey(s) : englishKey(s)
+        switch language {
+        case "fr": frenchKey(s)
+        case "ja", "zh", "ko": romajiKey(s)
+        default: englishKey(s)
+        }
+    }
+
+    // MARK: Languages and scripts
+
+    /// The song's language from its lyrics. A stored hint only wins when the text itself is unclear.
+    public static func detectLanguage(_ text: String, hint: String?) -> String {
+        let hint = hint.flatMap { $0.isEmpty ? nil : String($0.prefix(2)).lowercased() }
+        let r = NLLanguageRecognizer()
+        r.processString(text)
+        if let (lang, p) = r.languageHypotheses(withMaximum: 1).first, p >= 0.6 {
+            let code = String(lang.rawValue.prefix(2))
+            return code == "zh" && lang.rawValue.hasPrefix("zh") ? "zh" : code
+        }
+        return hint ?? r.dominantLanguage.map { String($0.rawValue.prefix(2)) } ?? "en"
+    }
+
+    /// Languages written without spaces between words.
+    public static func isSpaceless(_ language: String?) -> Bool {
+        ["ja", "zh", "th", "lo", "km", "my"].contains(String((language ?? "").prefix(2)))
+    }
+
+    /// Han, kana or Thai make most of the letters: the text has no spaces to split on.
+    public static func isSpacelessText(_ s: String) -> Bool {
+        var cjk = 0, letters = 0
+        for u in s.unicodeScalars where u.properties.isAlphabetic {
+            letters += 1
+            switch u.value {
+            case 0x3040...0x30FF, 0x3400...0x4DBF, 0x4E00...0x9FFF, 0xF900...0xFAFF, 0x0E00...0x0E7F, 0x31F0...0x31FF, 0xFF66...0xFF9D: cjk += 1
+            default: break
+            }
+        }
+        return letters > 0 && cjk * 2 >= letters
+    }
+
+    /// Words of a phrase: split on spaces, or cut by the system's tokenizer when the script has none.
+    public static func tokens(_ s: String, language: String?) -> [String] {
+        guard isSpaceless(language) || isSpacelessText(s) else { return s.split(whereSeparator: \.isWhitespace).map(String.init) }
+        let t = NLTokenizer(unit: .word)
+        t.string = s
+        if let l = language, !l.isEmpty { t.setLanguage(NLLanguage(String(l.prefix(2)))) }
+        var out: [String] = []
+        t.enumerateTokens(in: s.startIndex..<s.endIndex) { r, _ in
+            out.append(String(s[r]))
+            return true
+        }
+        return out.isEmpty ? [s] : out
+    }
+
+    /// The Latin reading of a word: romaji or pinyin for Japanese and Chinese, a transliteration for other scripts.
+    public static func latin(_ s: String, language: Substring) -> String {
+        guard s.unicodeScalars.contains(where: { $0.properties.isAlphabetic && $0.value > 0x24F }) else { return s }
+        if isSpacelessText(s) || language == "ja" || language == "zh" {
+            let kana = s.unicodeScalars.contains { (0x3040...0x30FF).contains($0.value) }
+            let lang = language == "ja" || kana ? "ja" : "zh"
+            let cf = s as CFString
+            let tok = CFStringTokenizerCreate(nil, cf, CFRangeMake(0, CFStringGetLength(cf)), kCFStringTokenizerUnitWord, Locale(identifier: lang) as CFLocale)
+            var out = ""
+            while CFStringTokenizerAdvanceToNextToken(tok) != [] {
+                if let t = CFStringTokenizerCopyCurrentTokenAttribute(tok, kCFStringTokenizerAttributeLatinTranscription) as? String {
+                    out += t
+                } else {
+                    let r = CFStringTokenizerGetCurrentTokenRange(tok)
+                    out += (s as NSString).substring(with: NSRange(location: r.location, length: r.length))
+                }
+            }
+            if !out.isEmpty { return out.applyingTransform(.toLatin, reverse: false) ?? out }
+        }
+        return s.applyingTransform(StringTransform("Any-Latin; Latin-ASCII"), reverse: false) ?? s
+    }
+
+    /// Romanized Japanese, Chinese or Korean sung or typed different ways: long vowels and doubled letters folded.
+    public static func romajiKey(_ word: String) -> String {
+        var w = word.filter { $0.isLetter }.lowercased()
+        for (a, b) in [("ou", "o"), ("oo", "o"), ("uu", "u"), ("ei", "e"), ("aa", "a"), ("ii", "i"), ("ee", "e"), ("nn", "n"),
+                       ("shi", "si"), ("chi", "ti"), ("tsu", "tu"), ("fu", "hu"), ("ji", "zi"), ("sh", "sy"), ("ch", "ty"), ("j", "zy"), ("wo", "o")] {
+            w = w.replacingOccurrences(of: a, with: b)
+        }
+        return dedupe(w)
     }
 
     /// Levenshtein distance.

@@ -24,17 +24,19 @@ public enum QuizJokerEffect: Sendable, Equatable {
 
 /// Where the game goes after a round's music has played out.
 public enum QuizNext: Sendable, Equatable {
-    /// Back to the board for the next level.
+    /// Back to the board for the next pick.
     case board
-    /// A new song straight away (party, practice, the final song, sudden death).
+    /// A new song straight away (party, practice, the shared song).
     case newSong
-    /// The next blank of the same song (duel).
+    /// The next blank of the same song (shared song lines, finale steps), from `state.segment` or the next step.
     case nextBlank
+    /// Two songs to offer for the finale.
+    case songChoice
     case finaleOffer
     case gameOver
 }
 
-/// The quiz rules as a state machine: phases, answers, jokers, scoring, duels, finale, referee.
+/// The quiz rules as a state machine: phases, answers, jokers, scoring, the match, the finale, referee.
 /// The Mac drives it in time (music, sounds, recognition); everything here is plain data and unit tested.
 public struct QuizEngine: Codable, Sendable {
     public private(set) var state: QuizState
@@ -49,11 +51,26 @@ public struct QuizEngine: Codable, Sendable {
     var stoppedAt: Date?
     var awarded: [String: Int] = [:]
     var roundJokers: [String: [QuizJokerKind]] = [:]
-    var duelPair: [String: Bool] = [:]
     var resumePhase: QuizPhase?
+    /// Words the reveal shows: all of them, or up to the first wrong one (or the bell) on the shared song.
+    public private(set) var revealLimit = 0
+    /// Finale amount secured before the step being played, so a referee call can redo the step.
+    var securedBefore: Int?
+    /// Shared song: the singer's total when their turn began, so a resumed turn starting again from the top counts once.
+    var turnStartScore: [String: Int]?
     public private(set) var startedAt: Date
 
-    public init(setup: QuizSetup, settings base: QuizSettings, champion: QuizChampion? = nil, now: Date = .now) {
+    /// Match, themes round: words missing for each theme value.
+    public static let themeWords: [Int: ClosedRange<Int>] = [10: 2...2, 20: 3...3, 30: 4...5, 40: 6...7, 50: 8...9]
+    public static let themeValues = [10, 20, 30, 40, 50]
+    /// Finale: words per step and the total each step secures.
+    public static let finaleSteps: [(words: ClosedRange<Int>, value: Int)] = [(2...3, 1000), (3...5, 2000), (6...8, 5000), (9...12, 10000), (13...18, 20000)]
+    /// The blank that doubles the finale amount or loses it.
+    public static let doubleWords: ClosedRange<Int> = 8...12
+    /// Themes round: two songs each, holder first.
+    public static let themeTurns = 4
+
+    public init(setup: QuizSetup, settings base: QuizSettings, champion: QuizChampion? = nil, banks: [String: Int] = [:], now: Date = .now) {
         var s = base
         if let l = setup.levels, !l.isEmpty { s.levels = l }
         if let j = setup.jokers { s.jokers = j }
@@ -76,15 +93,29 @@ public struct QuizEngine: Codable, Sendable {
         }
         let levels: [Int]
         switch setup.format {
-        case .parcours: levels = s.levels
+        case .match: levels = Self.themeValues
         case .ensemble: levels = Self.partyLevels(s.levels, rounds: s.partyRounds)
-        case .duel, .entrainement: levels = []
+        case .entrainement: levels = []
         }
         state = QuizState(phase: .intro, phaseStartedAt: now, format: setup.format, players: players, levels: levels)
         state.champion = champion
-        state.currentPlayerIDs = setup.format == .ensemble ? players.map(\.id) : Array(players.prefix(1).map(\.id))
-        for p in players { state.jokersLeft[p.id] = setup.format == .entrainement ? .unlimited : s.jokers }
-        if setup.format == .duel { state.duelWords = 3 }
+        switch setup.format {
+        case .match:
+            // The holder is whoever holds the title; with no holder in the game, the first player defends.
+            let holder = players.first { p in champion?.isSame(as: p) == true } ?? players.first
+            state.holderID = holder?.id
+            state.stage = .themes
+            state.turn = 0
+            state.currentPlayerIDs = holder.map { [$0.id] } ?? []
+            state.banks = Dictionary(uniqueKeysWithValues: players.map { ($0.id, banks[QuizChampion.key($0)] ?? 0) })
+            for p in players { state.jokersLeft[p.id] = QuizJokerCounts(deuxMots: 0, initiales: 0, reecoute: 0) }
+        case .ensemble:
+            state.currentPlayerIDs = players.map(\.id)
+            for p in players { state.jokersLeft[p.id] = s.jokers }
+        case .entrainement:
+            state.currentPlayerIDs = Array(players.prefix(1).map(\.id))
+            for p in players { state.jokersLeft[p.id] = .unlimited }
+        }
     }
 
     /// Party rounds climb the level values evenly.
@@ -102,28 +133,37 @@ public struct QuizEngine: Codable, Sendable {
     // MARK: Flow
 
     public var format: QuizFormat { state.format }
+    public var stage: QuizMatchStage? { state.stage }
 
-    /// The level played now: the ladder value, the party round value, or nil for the finale and practice.
+    /// The points the round is worth: the theme, the party round value, or nil.
     public var roundLevel: Int? {
-        if state.inFinale { return nil }
         switch state.format {
-        case .parcours: return state.levels.indices.contains(state.levelIndex) ? state.levels[state.levelIndex] : nil
+        case .match: return state.stage == .themes ? state.themes.first { $0.id == state.chosenThemeID }?.points : nil
         case .ensemble: return state.levels.indices.contains(state.round) ? state.levels[state.round] : state.levels.last
-        case .duel, .entrainement: return nil
+        case .entrainement: return nil
         }
     }
 
     /// Words per blank for the round about to be planned.
     public var wordRange: ClosedRange<Int> {
-        if state.inFinale { return settings.wordRange(level: nil) }
         switch state.format {
-        case .duel: let n = state.duelWords ?? 3; return n...n
+        case .match:
+            switch state.stage ?? .themes {
+            case .themes: return Self.themeWords[roundLevel ?? 10] ?? 2...3
+            case .common: return 1...12
+            case .finale: return Self.stepWords(state.finaleStep ?? 0)
+            }
         case .entrainement: return settings.wordRange(level: settings.levels.dropFirst().first ?? 20)
-        default: return settings.wordRange(level: roundLevel ?? settings.levels.first ?? 10)
+        case .ensemble: return settings.wordRange(level: roundLevel ?? settings.levels.first ?? 10)
         }
     }
 
-    public var needsBoard: Bool { state.format == .parcours && !state.inFinale }
+    /// Words of a finale step; step 5 is the double or nothing.
+    public static func stepWords(_ step: Int) -> ClosedRange<Int> {
+        finaleSteps.indices.contains(step) ? finaleSteps[step].words : doubleWords
+    }
+
+    public var needsBoard: Bool { state.format == .match && state.stage == .themes }
 
     public mutating func setPhase(_ p: QuizPhase, now: Date = .now) {
         state.phase = p
@@ -137,10 +177,12 @@ public struct QuizEngine: Codable, Sendable {
 
     public mutating func setListening(_ playerID: String, _ on: Bool) { state.listening[playerID] = on }
 
+    /// Match: the board keeps its remaining themes between picks; a new board takes the values in order.
     public mutating func showBoard(_ themes: [QuizTheme], now: Date = .now) {
         state.themes = themes
         state.chosenThemeID = nil
         state.song = nil
+        state.songChoices = nil
         state.blank = nil
         state.lines = nil
         clearRound()
@@ -149,15 +191,30 @@ public struct QuizEngine: Codable, Sendable {
 
     @discardableResult
     public mutating func chooseTheme(_ id: String) -> Bool {
-        guard state.phase == .board, state.themes.contains(where: { $0.id == id }) else { return false }
+        guard state.phase == .board, state.chosenThemeID == nil, state.themes.contains(where: { $0.id == id }) else { return false }
         state.chosenThemeID = id
-        if state.ladder.indices.contains(state.levelIndex) { state.ladder[state.levelIndex].theme = state.themes.first { $0.id == id }?.name }
         return true
+    }
+
+    /// Two songs, titles shown; the player keeps one and the other is not played.
+    public mutating func offerSongs(_ songs: [QuizSong], now: Date = .now) {
+        state.songChoices = songs
+        setPhase(.songChoice, now: now)
+    }
+
+    @discardableResult
+    public mutating func chooseSong(_ id: SongID) -> QuizSong? {
+        guard state.phase == .songChoice, let s = state.songChoices?.first(where: { $0.id == id }) else { return nil }
+        return s
     }
 
     public mutating func revealSong(_ song: QuizSong, now: Date = .now) {
         state.song = song
+        state.songChoices = nil
         if !usedSongIDs.contains(song.id) { usedSongIDs.append(song.id) }
+        if state.format == .match, state.stage == .themes, let id = state.currentPlayerIDs.first {
+            state.jokersLeft[id] = QuizJokerCounts(deuxMots: 0, initiales: 0, reecoute: settings.replaysPerSong)
+        }
         setPhase(.songReveal, now: now)
     }
 
@@ -168,8 +225,10 @@ public struct QuizEngine: Codable, Sendable {
         self.language = language
         state.blank = QuizBlank(wordCount: blank.words.count, letterCounts: blank.words.map(QuizBlank.letters), masks: blank.words.map(QuizBlank.mask), startMs: Int(blank.startTime * 1000))
         let shown = lyrics.lines.filter { $0.end > blank.playFrom - 0.5 && $0.id < lyrics.lines[blank.firstLine].id }
-        state.lines = shown
-        state.blankLineIndex = shown.count
+        // On the shared song the lyrics go away after the lead-in: only the slots are left.
+        state.lines = state.stage == .common && (state.segment ?? 0) > 0 ? [] : shown
+        state.blankLineIndex = state.lines?.count ?? 0
+        if state.stage == .finale { securedBefore = state.finaleSecured ?? 0 }
         for id in state.currentPlayerIDs { state.guesses[id] = QuizGuess(words: Array(repeating: "", count: blank.words.count)) }
         setPhase(.playing, now: now)
     }
@@ -186,9 +245,11 @@ public struct QuizEngine: Codable, Sendable {
         state.listening = [:]
         state.timerEndsAt = nil
         state.event = nil
+        state.bellRang = nil
         awarded = [:]
         roundJokers = [:]
         stoppedAt = nil
+        revealLimit = 0
     }
 
     /// The music has stopped on the blank.
@@ -215,7 +276,7 @@ public struct QuizEngine: Codable, Sendable {
     public mutating func transcript(_ playerID: String, words: [String]) {
         guard answering, var g = state.guesses[playerID], !g.locked, let b = state.blank else { return }
         let hints = hinted(playerID)
-        var queue = words.map(Self.display).filter { !$0.isEmpty }[...]
+        var queue = words.flatMap { QuizJudge.tokens($0, language: language) }.map(Self.display).filter { !$0.isEmpty }[...]
         var out = Array(repeating: "", count: b.wordCount)
         for i in 0..<b.wordCount {
             if let h = hints[i] { out[i] = h; continue }
@@ -332,21 +393,50 @@ public struct QuizEngine: Codable, Sendable {
         }
         state.verdicts = verdicts
         state.expectedWords = expected
-        state.revealedCount = settings.revealPace == .quick ? expected.count : 0
+        updateRevealLimit()
+        state.revealedCount = settings.revealPace == .quick ? revealLimit : 0
         setPhase(.reveal, now: now)
     }
 
-    public mutating func revealNextWord() {
-        state.revealedCount = min(expected.count, state.revealedCount + 1)
+    /// On the shared song the reveal stops at the first wrong word, or at the word that rings the bell.
+    mutating func updateRevealLimit() {
+        revealLimit = expected.count
+        state.bellRang = nil
+        guard state.stage == .common, let id = state.currentPlayerIDs.first else { return }
+        let v = state.verdicts?[id] ?? []
+        let right = v.firstIndex(of: false) ?? v.count
+        revealLimit = min(v.count, right + 1)
+        if let need = wordsToLead(id), need >= 1, need <= right {
+            revealLimit = need
+            state.bellRang = true
+        }
     }
 
-    public var revealDone: Bool { state.revealedCount >= expected.count }
+    /// Shared song, second player: right words still needed to take the lead (a tie is enough for the holder).
+    func wordsToLead(_ id: String) -> Int? {
+        guard let order = state.turnOrder, order.count == 2, id == order[1] else { return nil }
+        let mine = (state.scores[id] ?? 0) - (awarded[id] ?? 0)
+        let theirs = state.scores[order[0]] ?? 0
+        return theirs - mine + (id == state.holderID ? 0 : 1)
+    }
+
+    public mutating func revealNextWord() {
+        state.revealedCount = min(revealLimit, state.revealedCount + 1)
+    }
+
+    public var revealDone: Bool { state.revealedCount >= revealLimit }
+
+    /// Seconds to wait before each word of the reveal, then how long the last word stays before the result.
+    /// The result replaces the slots, so the last word needs as long on screen as the others.
+    public static func revealSchedule(count: Int) -> (beforeEach: [Double], holdLast: Double) {
+        ((0..<count).map { $0 == count - 1 ? 1.6 : 0.7 }, 1.8)
+    }
 
     /// Whether this player got every word.
     public func isRight(_ playerID: String) -> Bool { QuizJudge.allRight(state.verdicts?[playerID] ?? []) }
 
     public mutating func outcome(now: Date = .now) {
-        state.revealedCount = expected.count
+        state.revealedCount = revealLimit
         score()
         setPhase(.outcome, now: now)
     }
@@ -354,43 +444,40 @@ public struct QuizEngine: Codable, Sendable {
     /// Points for the round from the verdicts; safe to call again after a referee call.
     mutating func score() {
         for (id, pts) in awarded { state.scores[id, default: 0] -= pts }
-        if let base = finaleBase { state.scores[base.id] = base.score }
         awarded = [:]
-        finaleBase = nil
+        if let before = securedBefore { state.finaleSecured = before }
         var points: [String: Int] = [:]
         let level = roundLevel ?? 0
         switch state.format {
-        case .parcours:
+        case .match:
             guard let id = state.currentPlayerIDs.first else { break }
-            let right = isRight(id)
-            if state.inFinale {
-                let before = state.scores[id] ?? 0
-                finaleBase = (id, before)
-                state.scores[id] = right ? before * 2 : before / 2
-                state.title = right ? "Légende" : nil
-                points[id] = (state.scores[id] ?? 0) - before
-            } else {
-                points[id] = partial(id, level)
-                if state.ladder.indices.contains(state.levelIndex) { state.ladder[state.levelIndex].right = right }
+            switch state.stage ?? .themes {
+            case .themes:
+                points[id] = isRight(id) ? level : 0
+            case .common:
+                updateRevealLimit()
+                let v = state.verdicts?[id] ?? []
+                points[id] = state.bellRang == true ? revealLimit : (v.firstIndex(of: false) ?? v.count)
+            case .finale:
+                let step = state.finaleStep ?? 0
+                let before = securedBefore ?? 0
+                if Self.finaleSteps.indices.contains(step) {
+                    // An error keeps what was secured before the step.
+                    state.finaleSecured = isRight(id) ? Self.finaleSteps[step].value : before
+                } else {
+                    state.finaleSecured = isRight(id) ? before * 2 : 0
+                }
             }
         case .ensemble:
             let right = state.currentPlayerIDs.filter(isRight)
             for id in state.currentPlayerIDs { points[id] = partial(id, level) }
             let first = right.min { (state.guesses[$0]?.lockedAt ?? .distantFuture) < (state.guesses[$1]?.lockedAt ?? .distantFuture) }
             if let first { points[first, default: 0] += 5 }
-        case .duel:
-            for id in state.currentPlayerIDs {
-                let right = isRight(id)
-                points[id] = right ? 1 : 0
-                duelPair[id] = right
-            }
         case .entrainement:
             break
         }
-        if !state.inFinale || state.format != .parcours {
-            for (id, p) in points { state.scores[id, default: 0] += p }
-            awarded = points
-        }
+        for (id, p) in points { state.scores[id, default: 0] += p }
+        awarded = points
         state.roundPoints = points
         state.winnerIDs = nil
         pendingLogs = state.currentPlayerIDs.map { id in
@@ -399,13 +486,6 @@ public struct QuizEngine: Codable, Sendable {
                          jokers: roundJokers[id] ?? [], secondsToLock: state.guesses[id]?.secondsToLock, right: isRight(id), points: points[id] ?? 0)
         }
     }
-
-    var finaleBase: (id: String, score: Int)? {
-        get { finaleBaseStore.map { ($0.id, $0.score) } }
-        set { finaleBaseStore = newValue.map { FinaleBase(id: $0.id, score: $0.score) } }
-    }
-    struct FinaleBase: Codable, Sendable { var id: String; var score: Int }
-    var finaleBaseStore: FinaleBase?
 
     func partial(_ id: String, _ level: Int) -> Int {
         let v = state.verdicts?[id] ?? []
@@ -422,7 +502,10 @@ public struct QuizEngine: Codable, Sendable {
         state.verdicts?[playerID] = v
         let name = state.player(playerID)?.name ?? ""
         state.event = QuizEvent(kind: "referee", playerID: playerID, text: "Arbitre : mot \(index + 1) de \(name) \(correct ? "accepté" : "refusé")", at: now)
-        if state.phase != .reveal { score() }
+        if state.phase != .reveal {
+            score()
+            state.revealedCount = revealLimit
+        }
         return true
     }
 
@@ -432,45 +515,147 @@ public struct QuizEngine: Codable, Sendable {
     public mutating func next(now: Date = .now) -> QuizNext {
         allLogs += pendingLogs
         state.round += 1
+        awarded = [:]
+        securedBefore = nil
         switch state.format {
-        case .parcours:
-            if state.inFinale { finish(now: now); return .gameOver }
-            state.levelIndex += 1
-            if state.levelIndex < state.levels.count { return .board }
-            // Doubling nothing is no choice: a run that banked no points just ends.
-            if settings.finale, !state.finaleOffered, state.scores.values.contains(where: { $0 > 0 }) {
-                state.finaleOffered = true
-                setPhase(.finaleOffer, now: now)
-                return .finaleOffer
-            }
-            finish(now: now)
-            return .gameOver
         case .ensemble:
             if state.round >= state.levels.count { finish(now: now); return .gameOver }
             return .newSong
         case .entrainement:
             return .newSong
-        case .duel:
-            let ids = state.players.map(\.id)
-            guard ids.count >= 2 else { finish(now: now); return .gameOver }
-            let current = state.currentPlayerIDs.first ?? ids[0]
-            let idx = ids.firstIndex(of: current) ?? 0
-            if idx + 1 < ids.count {
-                state.currentPlayerIDs = [ids[idx + 1]]
-                setPhase(.duelNext, now: now)
-                return .nextBlank
+        case .match:
+            switch state.stage ?? .themes {
+            case .themes: return nextTheme(now: now)
+            case .common: return nextLine(now: now)
+            case .finale: return nextStep(now: now)
             }
-            let rights = ids.filter { duelPair[$0] == true }
-            duelPair = [:]
-            if rights.count == 1 {
-                finish(now: now, duelWinner: rights[0])
-                return .gameOver
-            }
-            state.duelWords = (state.duelWords ?? 3) + 1
-            state.currentPlayerIDs = [ids[0]]
-            setPhase(.duelNext, now: now)
+        }
+    }
+
+    mutating func nextTheme(now: Date) -> QuizNext {
+        state.themes.removeAll { $0.id == state.chosenThemeID }
+        state.chosenThemeID = nil
+        let turn = (state.turn ?? 0) + 1
+        state.turn = turn
+        let order = matchOrder
+        if turn < Self.themeTurns, order.count == 2, !state.themes.isEmpty {
+            state.currentPlayerIDs = [order[turn % 2]]
+            return .board
+        }
+        return startCommon(now: now)
+    }
+
+    /// Holder first, then the challenger.
+    var matchOrder: [String] {
+        let ids = state.players.map(\.id)
+        guard let h = state.holderID, ids.contains(h) else { return ids }
+        return [h] + ids.filter { $0 != h }
+    }
+
+    /// The player behind sings the shared song first; on a tie, the challenger.
+    mutating func startCommon(now: Date) -> QuizNext {
+        let order = matchOrder
+        guard order.count == 2 else { return endMatch(now: now) }
+        let (h, c) = (order[0], order[1])
+        let first = (state.scores[h] ?? 0) < (state.scores[c] ?? 0) ? h : c
+        let second = first == h ? c : h
+        state.stage = .common
+        state.turnOrder = [first, second]
+        state.currentPlayerIDs = [first]
+        state.isolatedIDs = [second]
+        state.segment = 0
+        turnStartScore = [first: state.scores[first] ?? 0]
+        state.themes = []
+        state.chosenThemeID = nil
+        for p in state.players { state.jokersLeft[p.id] = QuizJokerCounts(deuxMots: 0, initiales: 0, reecoute: 0) }
+        setPhase(.roundIntro, now: now)
+        return .newSong
+    }
+
+    /// The lines of the shared song, with their word counts, once the host has planned them.
+    public mutating func setSegments(_ words: [Int]) { state.segmentWords = words }
+
+    mutating func nextLine(now: Date) -> QuizNext {
+        guard let id = state.currentPlayerIDs.first, let order = state.turnOrder else { return endMatch(now: now) }
+        let segment = state.segment ?? 0
+        let lines = state.segmentWords?.count ?? 0
+        if state.bellRang != true, isRight(id), segment + 1 < lines {
+            state.segment = segment + 1
             return .nextBlank
         }
+        // The turn is over: a wrong word, the bell, or the end of the song.
+        state.bellRang = nil
+        if id == order.first, let second = order.last, second != id, let need = wordsToLead(second), need <= 0 {
+            // Already ahead after the first player's turn: the bell rings without a word sung.
+            state.event = QuizEvent(kind: "bell", playerID: second, text: "\(state.player(second)?.name ?? "") passe devant", at: now)
+            return endMatch(now: now)
+        }
+        if id == order.first, let second = order.last, second != id, canStillLead(second) {
+            state.currentPlayerIDs = [second]
+            state.isolatedIDs = [id]
+            state.segment = 0
+            turnStartScore = [second: state.scores[second] ?? 0]
+            setPhase(.roundIntro, now: now)
+            return .nextBlank
+        }
+        return endMatch(now: now)
+    }
+
+    /// The second player sings only if every word of the song could still give them the lead.
+    func canStillLead(_ id: String) -> Bool {
+        guard let need = wordsToLead(id) else { return false }
+        return need <= (state.segmentWords ?? []).reduce(0, +)
+    }
+
+    /// Highest total wins; a tie keeps the title with its holder.
+    public var matchWinner: String? {
+        let order = matchOrder
+        guard order.count == 2 else { return order.first }
+        let (h, c) = (order[0], order[1])
+        return (state.scores[c] ?? 0) > (state.scores[h] ?? 0) ? c : h
+    }
+
+    mutating func endMatch(now: Date) -> QuizNext {
+        state.isolatedIDs = nil
+        state.turnOrder = nil
+        guard let w = matchWinner, let p = state.player(w) else { finish(now: now); return .gameOver }
+        state.winnerIDs = [w]
+        let kept = w == state.holderID
+        let streak = kept ? (state.champion?.streak ?? 0) + 1 : 1
+        state.champion = QuizChampion(playerID: p.id, name: p.name, colorHex: p.colorHex, singerIDs: p.singerIDs, streak: streak,
+                                      bestStreak: max(streak, kept ? state.champion?.bestStreak ?? 0 : 0), cagnotte: state.banks?[w] ?? 0)
+        state.title = kept ? "Garde son titre" : "Nouveau tenant du titre"
+        state.holderID = w
+        guard settings.finale else { finish(now: now); return .gameOver }
+        state.stage = .finale
+        state.currentPlayerIDs = [w]
+        state.finaleStep = 0
+        state.finaleSecured = 0
+        state.finaleValues = Self.finaleSteps.map(\.value)
+        state.jokersLeft[w] = QuizJokerCounts(deuxMots: 0, initiales: 1, reecoute: 0)
+        state.inFinale = true
+        setPhase(.roundIntro, now: now)
+        return .songChoice
+    }
+
+    mutating func nextStep(now: Date) -> QuizNext {
+        guard let id = state.currentPlayerIDs.first else { finish(now: now); return .gameOver }
+        let step = state.finaleStep ?? 0
+        guard isRight(id) else { finish(now: now); return .gameOver }
+        let last = Self.finaleSteps.count - 1
+        if step < last {
+            state.finaleStep = step + 1
+            setPhase(.finaleOffer, now: now)
+            return .finaleOffer
+        }
+        if step == last, settings.doubleOrNothing {
+            state.doubleOffered = true
+            state.finaleStep = step + 1
+            setPhase(.finaleOffer, now: now)
+            return .finaleOffer
+        }
+        finish(now: now)
+        return .gameOver
     }
 
     /// The flow logs consumed by the caller once saved.
@@ -479,38 +664,30 @@ public struct QuizEngine: Codable, Sendable {
         return pendingLogs
     }
 
-    /// Duel: the song has no more blanks; the next pair is played on a new song.
-    public mutating func suddenDeath(now: Date = .now) {
-        state.event = QuizEvent(kind: "suddenDeath", text: "Mort subite : nouvelle chanson", at: now)
-    }
-
+    /// Finale: go on to the next step, or stop with what is secured.
     public mutating func finaleChoice(play: Bool, now: Date = .now) -> QuizNext {
         guard state.phase == .finaleOffer else { return .gameOver }
         if play {
-            state.inFinale = true
-            return .newSong
+            setPhase(.songReveal, now: now)
+            return .nextBlank
         }
+        // Stopping before the next step: it was never played.
+        state.finaleStep = max(0, (state.finaleStep ?? 1) - 1)
+        state.doubleOffered = nil
         finish(now: now)
         return .gameOver
     }
 
-    mutating func finish(now: Date, duelWinner: String? = nil) {
+    mutating func finish(now: Date) {
         switch state.format {
-        case .duel:
-            if let w = duelWinner, let p = state.player(w) {
-                state.winnerIDs = [w]
-                let same = state.champion.map { $0.playerID == p.id || (!p.singerIDs.isEmpty && Set($0.singerIDs) == Set(p.singerIDs)) } ?? false
-                let streak = same ? (state.champion?.streak ?? 0) + 1 : 1
-                state.champion = QuizChampion(playerID: p.id, name: p.name, colorHex: p.colorHex, singerIDs: p.singerIDs, streak: streak,
-                                              bestStreak: max(streak, same ? state.champion?.bestStreak ?? 0 : 0))
-                state.title = "Tenant du titre"
+        case .match:
+            if let w = state.winnerIDs?.first, state.stage == .finale {
+                let won = state.finaleSecured ?? 0
+                state.banks?[w, default: 0] += won
+                state.champion?.cagnotte = state.banks?[w] ?? won
             }
-        case .parcours:
-            state.winnerIDs = state.currentPlayerIDs
-            if let c = state.champion, settings.championChallenge, let p = state.players.first,
-               c.playerID != p.id, p.singerIDs.isEmpty || Set(c.singerIDs) != Set(p.singerIDs) {
-                state.challengeAvailable = true
-            }
+            if state.winnerIDs == nil, let w = matchWinner { state.winnerIDs = [w] }
+            state.isolatedIDs = nil
         case .ensemble, .entrainement:
             let best = state.scores.values.max() ?? 0
             state.winnerIDs = state.format == .ensemble && best > 0 ? state.players.map(\.id).filter { state.scores[$0] == best } : nil
@@ -540,10 +717,7 @@ public struct QuizEngine: Codable, Sendable {
 
     /// Undoes the round's points and clears the answers so the same blank can be played again.
     public mutating func replayRound(now: Date = .now) {
-        for (id, pts) in awarded { state.scores[id, default: 0] -= pts }
-        if let base = finaleBase { state.scores[base.id] = base.score }
-        finaleBase = nil
-        if state.format == .parcours, !state.inFinale, state.ladder.indices.contains(state.levelIndex) { state.ladder[state.levelIndex].right = nil }
+        undoRound()
         clearRound()
         state.blank?.hints = []
         pendingLogs = []
@@ -553,17 +727,28 @@ public struct QuizEngine: Codable, Sendable {
 
     /// Drops the round without points, as if it never counted.
     public mutating func skipRound(now: Date = .now) -> QuizNext {
-        for (id, pts) in awarded { state.scores[id, default: 0] -= pts }
-        if let base = finaleBase { state.scores[base.id] = base.score }
-        finaleBase = nil
+        undoRound()
         pendingLogs = []
         clearRound()
-        if state.format == .duel {
-            // A skipped duel blank is played again by the same player on the next one.
-            setPhase(.duelNext, now: now)
+        switch state.stage {
+        case .common?:
+            // A skipped line counts as sung right, so the turn goes on.
+            let segment = state.segment ?? 0
+            if segment + 1 < (state.segmentWords?.count ?? 0) { state.segment = segment + 1; return .nextBlank }
+            return nextLine(now: now)
+        case .finale?:
+            setPhase(.songReveal, now: now)
             return .nextBlank
+        default:
+            return next(now: now)
         }
-        return next(now: now)
+    }
+
+    /// Takes back the points (or the finale amount) of the round on screen.
+    mutating func undoRound() {
+        for (id, pts) in awarded { state.scores[id, default: 0] -= pts }
+        awarded = [:]
+        if let before = securedBefore { state.finaleSecured = before }
     }
 
     public mutating func end(now: Date = .now) {
@@ -578,8 +763,6 @@ public struct QuizEngine: Codable, Sendable {
         guard [.outcome, .playOut].contains(state.phase) else { return nil }
         let logs = pendingLogs
         let n = next(now: now)
-        awarded = [:]
-        finaleBase = nil
         pendingLogs = []
         return (logs, n)
     }
@@ -587,10 +770,8 @@ public struct QuizEngine: Codable, Sendable {
     /// Leaving the quiz keeps the game; it starts again from the board (or a new song) when resumed.
     public mutating func suspend(now: Date = .now) {
         guard !state.suspended, state.phase != .gameOver else { return }
-        for (id, pts) in awarded { state.scores[id, default: 0] -= pts }
-        if let base = finaleBase { state.scores[base.id] = base.score }
-        finaleBase = nil
-        awarded = [:]
+        undoRound()
+        securedBefore = nil
         pendingLogs = []
         resumePhase = state.phase
         state.suspended = true
@@ -602,8 +783,22 @@ public struct QuizEngine: Codable, Sendable {
         state.suspended = false
         state.paused = false
         clearRound()
+        defer { resumePhase = nil }
         if resumePhase == .finaleOffer { setPhase(.finaleOffer, now: now); return .finaleOffer }
-        resumePhase = nil
-        return needsBoard ? .board : (state.format == .duel ? .nextBlank : .newSong)
+        switch state.stage {
+        case .themes?:
+            state.chosenThemeID = nil
+            return .board
+        case .common?:
+            // The shared song starts again from the top for the player whose turn it was.
+            state.segment = 0
+            for (id, v) in turnStartScore ?? [:] { state.scores[id] = v }
+            return .newSong
+        case .finale?:
+            // A new song for the finale, at the step reached.
+            return .songChoice
+        case nil:
+            return .newSong
+        }
     }
 }

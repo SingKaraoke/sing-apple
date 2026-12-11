@@ -135,7 +135,16 @@ public enum QuizPlanner {
         return out
     }
 
-    /// Two different themes for the board, kinds different when the library allows.
+    /// The match board: five themes, worth 10 to 50 in a random order, shown from the smallest value.
+    public static func matchBoard(_ pool: [QuizCandidate], players: [QuizPlayer], used: Set<SongID>, rng: inout SeededRandom) -> [QuizThemeChoice] {
+        var choices = themes(pool, players: players, used: used, count: QuizEngine.themeValues.count, rng: &rng)
+        var values = Array(QuizEngine.themeValues.prefix(choices.count))
+        values.shuffle(using: &rng)
+        for i in choices.indices { choices[i].theme.points = values[i] }
+        return choices.sorted { ($0.theme.points ?? 0) < ($1.theme.points ?? 0) }
+    }
+
+    /// Different themes for the board, kinds different when the library allows.
     public static func themes(_ pool: [QuizCandidate], players: [QuizPlayer], used: Set<SongID>, count: Int = 2, rng: inout SeededRandom) -> [QuizThemeChoice] {
         var all = allThemes(pool, players: players, used: used)
         all.shuffle(using: &rng)
@@ -148,10 +157,13 @@ public enum QuizPlanner {
             // A thin library: split what is left into "surprise" themes.
             var rest = pool.filter { !used.contains($0.song.id) }.map(\.song.id)
             rest.shuffle(using: &rng)
-            let names = ["Surprise", "Au hasard"]
-            while picked.count < count, !rest.isEmpty {
+            let names = ["Surprise", "Au hasard", "Pot-pourri", "Mystère", "Tout et n'importe quoi"]
+            let all = rest
+            while picked.count < count, !all.isEmpty {
                 let i = picked.count
-                let share = Array(rest.prefix(max(1, rest.count / (count - i))))
+                // A tiny library lets the surprise themes share songs rather than leave the board short.
+                if rest.count < 2 { rest = all.shuffled(using: &rng) }
+                let share = Array(rest.prefix(max(min(2, rest.count), rest.count / (count - i))))
                 rest.removeFirst(share.count)
                 picked.append(QuizThemeChoice(theme: QuizTheme(id: "random-\(i)", name: names[i % names.count], kind: "random", symbol: "shuffle", count: share.count), songIDs: share))
             }
@@ -189,8 +201,27 @@ public enum QuizPlanner {
         return s
     }
 
-    public static func words(of line: LyricLine) -> [String] {
-        line.words.map { cleanWord($0.map(\.text).joined()) }.filter { w in w.contains { $0.isLetter || $0.isNumber } }
+    public static func words(of line: LyricLine) -> [String] { timedWords(of: line).map(\.text) }
+
+    /// The words of a line with the time each ends: as written, or cut by the tokenizer for scripts without spaces.
+    public static func timedWords(of line: LyricLine) -> [(text: String, end: TimeInterval)] {
+        let written = line.words.map { (text: cleanWord($0.map(\.text).joined()), end: $0.last?.end ?? line.end) }
+            .filter { w in w.text.contains { $0.isLetter || $0.isNumber } }
+        let text = line.segments.map(\.text).joined()
+        guard QuizJudge.isSpacelessText(text) else { return written }
+        // Each character's end time, from the segment it belongs to.
+        var ends: [TimeInterval] = []
+        for seg in line.segments { ends += Array(repeating: seg.end, count: seg.text.count) }
+        var out: [(text: String, end: TimeInterval)] = []
+        var offset = 0
+        for t in QuizJudge.tokens(text, language: nil) {
+            guard let r = text.range(of: t, range: text.index(text.startIndex, offsetBy: offset)..<text.endIndex) else { continue }
+            offset = text.distance(from: text.startIndex, to: r.upperBound)
+            let w = cleanWord(t)
+            guard w.contains(where: { $0.isLetter || $0.isNumber }) else { continue }
+            out.append((w, ends.indices.contains(offset - 1) ? ends[offset - 1] : line.end))
+        }
+        return out.isEmpty ? written : out
     }
 
     static func isUsable(_ line: LyricLine) -> Bool {
@@ -228,6 +259,40 @@ public enum QuizPlanner {
             after = b.endTime + gap
         }
         return out
+    }
+
+    /// Blanks one after the other in one song, one per size range (as many as fit): the finale's steps.
+    public static func blanks(in lyrics: Lyrics, duration: TimeInterval, ranges: [ClosedRange<Int>], leadIn: TimeInterval, gap: TimeInterval = 6) -> [QuizBlankPlan] {
+        var out: [QuizBlankPlan] = []
+        var after: TimeInterval = 0
+        for range in ranges {
+            let lead = out.isEmpty ? leadIn : min(leadIn, 12)
+            let all = candidates(in: lyrics, duration: duration, words: range, leadIn: lead, notBefore: after)
+            guard let b = (all.first { $0.score == 2 } ?? all.first)?.plan else { break }
+            out.append(b)
+            after = b.endTime + gap
+        }
+        return out
+    }
+
+    /// The shared song: after the lead-in every sung line is a blank, in order, until about `maxWords` words.
+    /// Each line's music starts at the line before, so the song runs on from one stop to the next.
+    public static func segments(in lyrics: Lyrics, duration: TimeInterval, leadIn: TimeInterval, maxWords: Int) -> [QuizBlankPlan] {
+        let lines = lyrics.lines
+        guard let first = lines.indices.first(where: { lines[$0].start >= max(leadIn, 15) && isUsable(lines[$0]) && words(of: lines[$0]).count <= 12 }) else { return [] }
+        var out: [QuizBlankPlan] = []
+        var total = 0
+        for i in first..<lines.count {
+            let line = lines[i]
+            let w = words(of: line)
+            guard isUsable(line), !w.isEmpty, line.end + 2 < duration else { continue }
+            let from = out.last.map { max(0, $0.startTime - 0.5) } ?? playFrom(lines: lines, before: i, blankStart: line.start, leadIn: leadIn)
+            out.append(QuizBlankPlan(firstLine: i, lastLine: i, words: w, startTime: line.start, endTime: endOfWords(line, count: w.count),
+                                     playFrom: from, repeated: false))
+            total += w.count
+            if total >= maxWords { break }
+        }
+        return out.count >= 2 ? out : []
     }
 
     /// Every line where a blank of the right size could start, in song order, with a score (2 when it ends at a line end).
@@ -273,12 +338,8 @@ public enum QuizPlanner {
 
     /// When the first `count` written words of a line are over.
     static func endOfWords(_ line: LyricLine, count: Int) -> TimeInterval {
-        var n = 0
-        for w in line.words where w.contains(where: { $0.text.contains { $0.isLetter || $0.isNumber } }) {
-            n += 1
-            if n == count { return w.last?.end ?? line.end }
-        }
-        return line.end
+        let w = timedWords(of: line)
+        return count >= 1 && count <= w.count ? w[count - 1].end : line.end
     }
 
     static func playFrom(lines: [LyricLine], before i: Int, blankStart: TimeInterval, leadIn: TimeInterval) -> TimeInterval {
