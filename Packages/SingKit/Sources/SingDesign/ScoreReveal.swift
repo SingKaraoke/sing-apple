@@ -8,6 +8,8 @@ struct ScoreRevealStage: View {
     var scale: CGFloat
     var clockOffset: TimeInterval = 0
     @Environment(\.singTheme) private var theme
+    @State private var ring: CGRect = .zero
+    @State private var area: CGRect = .zero
 
     private var color: Color { result.singers.first?.color ?? theme.accent }
     private var immersive: Bool { settings.immersiveReveal }
@@ -19,7 +21,10 @@ struct ScoreRevealStage: View {
                 if immersive {
                     ScoreShowEffects(start: result.endedAt, clockOffset: clockOffset, key: result.entryID, tier: ScoreShow.tier(result.grade),
                                      colors: ScoreShow.palette(result, theme: theme), confetti: settings.showConfetti, scale: scale,
-                                     focus: UnitPoint(x: settings.showScoreDetails && result.total != nil ? 0.3 : 0.5, y: 0.5))
+                                     focus: ScoreShow.focus(of: ring, in: area, fallback: UnitPoint(x: settings.showScoreDetails && result.total != nil ? 0.3 : 0.5, y: 0.5)))
+                        .padding(.horizontal, -140 * scale)
+                        .padding(.vertical, -80 * scale)
+                        .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { area = $0 }
                 } else if settings.showConfetti, (result.total ?? 0) >= 60 {
                     Confetti(elapsed: t - ScoreShow.burst, colors: [color, theme.accent, theme.accentSoft, .white, .yellow], scale: scale)
                 }
@@ -75,6 +80,7 @@ struct ScoreRevealStage: View {
             }
             ScoreMedallion(t: t, total: result.total, grade: result.total == nil ? nil : (result.grade ?? result.total.map(ScoreKeeper.grade)),
                            color: color, diameter: 460 * scale, label: (result.perSinger?.count ?? 0) > 1 ? String(localized: "Together") : nil)
+                .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { ring = $0 }
             if let parts = result.perSinger, parts.count > 1 {
                 HStack(spacing: 34 * scale) {
                     ForEach(Array(parts.enumerated()), id: \.offset) { i, p in
