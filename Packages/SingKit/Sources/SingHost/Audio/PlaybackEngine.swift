@@ -734,6 +734,7 @@ public final class MicEngine {
         configured = true
         tunerOn = useTuner
         applyGain()
+        shrinkIOBuffer()
         try objc { engine.prepare() }
         do {
             try engine.start()
@@ -760,7 +761,14 @@ public final class MicEngine {
         inputTouched = false
     }
 
+    /// 128 frames (under 3 ms at 48 kHz) instead of the default 512, so the voice leaves the speakers sooner.
+    private func shrinkIOBuffer() {
+        if let unit = engine.outputNode.audioUnit { AudioDevices.setBufferSize(unit: unit, frames: 128) }
+        if usesMacMic, let unit = engine.inputNode.audioUnit { AudioDevices.setBufferSize(unit: unit, frames: 128) }
+    }
+
     private func startPhonesOnly() throws {
+        if let o = AudioDevices.device(uid: outputUID), let unit = engine.outputNode.audioUnit { AudioDevices.assign(o.id, to: unit) }
         let rate = engine.outputNode.outputFormat(forBus: 0).sampleRate
         let stereo = AVAudioFormat(standardFormatWithSampleRate: rate > 0 ? rate : 48000, channels: 2)!
         let phoneFormat = AVAudioFormat(standardFormatWithSampleRate: PhoneMicReceiver.sampleRate, channels: 1)!
@@ -796,6 +804,7 @@ public final class MicEngine {
         configured = true
         tunerOn = useTuner
         applyGain()
+        shrinkIOBuffer()
         try objc { engine.prepare() }
         try engine.start()
         isRunning = true
