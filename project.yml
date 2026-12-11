@@ -10,7 +10,7 @@ options:
 settings:
   base:
     SWIFT_VERSION: "6.0"
-    MARKETING_VERSION: "0.5.14"
+    MARKETING_VERSION: "0.5.15"
     OTHER_SWIFT_FLAGS: "-Xfrontend -disable-dynamic-actor-isolation"
     CURRENT_PROJECT_VERSION: "4"
     DEVELOPMENT_TEAM: ""
