@@ -385,11 +385,26 @@ do {
     normalize(&r, peak: 0.7)
     try write(r, to: out.appendingPathComponent("quiz-word-right.wav"))
 
-    var w = Track(seconds: 0.9, wrap: false)
-    wah(&w, at: 0, note: 52, dur: 0.12, amp: 0.3, bend: 0)
-    wah(&w, at: 0.13, note: 51, dur: 0.3, amp: 0.3, bend: -0.4)
-    room(&w, mix: 0.2)
-    normalize(&w, peak: 0.6)
+    // A short low "bonk": two detuned square-ish tones (E2 and F2) under a ~900 Hz low-pass, with a soft thud.
+    var w = Track(seconds: 0.6, wrap: false)
+    var lp1 = 0.0, lp2 = 0.0
+    for k in 0..<Int(0.28 * sr) {
+        let x = Double(k) / sr
+        let env = min(1, x / 0.004) * exp(-x * 9)
+        var sq = 0.0
+        for n in [40.0, 41.0] {
+            let ph = (x * midiHz(n)).truncatingRemainder(dividingBy: 1)
+            sq += tanh(sin(2 * .pi * ph) * 3)
+        }
+        let a = 1 - exp(-2 * .pi * 900 / sr)
+        lp1 += a * (sq / 2 - lp1)
+        lp2 += a * (lp1 - lp2)
+        let thud = sin(2 * .pi * 55 * x * (1 + 0.6 * exp(-x * 30))) * exp(-x * 22)
+        w.add(k, (lp2 * 0.55 + thud * 0.45) * env)
+    }
+    room(&w, mix: 0.12)
+    normalize(&w, peak: 0.7)
+    fadeOut(&w, seconds: 0.15)
     try write(w, to: out.appendingPathComponent("quiz-word-wrong.wav"))
 }
 
@@ -411,16 +426,72 @@ do {
     try write(t, to: out.appendingPathComponent("quiz-win.wav"))
 }
 
-// MARK: Miss: four soft muted notes stepping down, the last one wobbling. Sympathetic, never mocking.
+// MARK: Miss: falling minor brass stabs over a timpani roll, a soft cymbal and a closing filter. Sympathetic, never mocking.
 do {
-    var t = Track(seconds: 2.6, wrap: false)
-    for (i, n) in [67.0, 66, 65].enumerated() { wah(&t, at: Double(i) * 0.34, note: n - 12, dur: 0.26, amp: 0.3, bend: -0.15) }
-    wah(&t, at: 1.02, note: 52, dur: 1.0, amp: 0.3, bend: -0.5, vibrato: 0.25)
-    pad(&t, at: 1.02, note: 40, dur: 1.0, amp: 0.08, cutoff: 500, attack: 0.05)
-    room(&t, mix: 0.2)
-    normalize(&t, peak: 0.65)
-    fadeOut(&t, seconds: 0.3)
+    var t = Track(seconds: 3.4, wrap: false)
+    for n in [60.0, 63, 67, 70] { brass(&t, at: 0, note: n, dur: 0.22, amp: 0.2) }
+    for n in [58.0, 61, 65] { brass(&t, at: 0.35, note: n, dur: 0.22, amp: 0.2) }
+    for (i, n) in [56.0, 60, 63, 67].enumerated() { brass(&t, at: 0.7, note: n - 12, dur: 1.4, amp: 0.17, pan: Double(i - 2) * 0.12) }
+    // Timpani roll: a low sine and noise, swelling then decaying.
+    var lp = 0.0
+    for k in 0..<Int(2.6 * sr) {
+        let x = Double(k) / sr
+        let env = x < 1.3 ? pow(x / 1.3, 1.6) : exp(-(x - 1.3) * 2.4)
+        let roll = 0.7 + 0.3 * sin(2 * .pi * 14 * x)
+        let a = 1 - exp(-2 * .pi * 300 / sr)
+        lp += a * (noise() - lp)
+        t.add(Int(0.1 * sr) + k, (sin(2 * .pi * 55 * x) * 0.5 + lp * 0.9) * env * roll * 0.35)
+    }
+    cymbal(&t, at: 0.7, amp: 0.12)
+    // The tail darkens: a one-pole low-pass that closes from 6 kHz to 400 Hz over the held chord.
+    var fl = 0.0, fr = 0.0
+    for k in 0..<t.count {
+        let x = Double(k) / sr
+        let cutoff = x < 0.7 ? 6000 : max(400, 6000 * exp(-(x - 0.7) * 1.6))
+        let a = 1 - exp(-2 * .pi * cutoff / sr)
+        fl += a * (Double(t.l[k]) - fl); fr += a * (Double(t.r[k]) - fr)
+        t.l[k] = Float(fl); t.r[k] = Float(fr)
+    }
+    room(&t, mix: 0.22)
+    normalize(&t, peak: 0.75)
+    fadeOut(&t, seconds: 0.5)
     try write(t, to: out.appendingPathComponent("quiz-miss.wav"))
+}
+
+// MARK: Bell: an inharmonic bell struck three times, when the second player takes the lead.
+do {
+    var t = Track(seconds: 3.4, wrap: false)
+    let f0 = 1568.0
+    let partials: [(ratio: Double, amp: Double, decay: Double)] = [(1, 1, 1.6), (2.76, 0.55, 2.6), (5.4, 0.3, 4.2), (8.93, 0.18, 6.5)]
+    for strike in 0..<3 {
+        let start = Int(Double(strike) * 0.32 * sr)
+        for k in 0..<Int(2.0 * sr) {
+            let x = Double(k) / sr
+            var v = 0.0
+            for p in partials { v += sin(2 * .pi * f0 * p.ratio * x) * p.amp * exp(-x * p.decay) }
+            v += noise() * exp(-x * 300) * 0.3
+            t.add(start + k, v * min(1, x / 0.002) * 0.25, pan: Double(strike - 1) * 0.15)
+        }
+    }
+    room(&t, mix: 0.25)
+    normalize(&t, peak: 0.8)
+    fadeOut(&t, seconds: 0.4)
+    try write(t, to: out.appendingPathComponent("quiz-bell.wav"))
+}
+
+// MARK: Step: three rising brass notes for a finale step won.
+do {
+    var t = Track(seconds: 1.6, wrap: false)
+    for (i, n) in [67.0, 72, 76].enumerated() {
+        let at = Double(i) * 0.13
+        brass(&t, at: at, note: n, dur: i == 2 ? 0.6 : 0.11, amp: 0.25)
+        brass(&t, at: at, note: n - 12, dur: i == 2 ? 0.6 : 0.11, amp: 0.12, pan: 0.15)
+    }
+    keys(&t, at: 0.26, note: 88, dur: 0.5, amp: 0.08)
+    room(&t, mix: 0.22)
+    normalize(&t, peak: 0.75)
+    fadeOut(&t, seconds: 0.3)
+    try write(t, to: out.appendingPathComponent("quiz-step.wav"))
 }
 
 print("quiz sounds written to \(out.path)")
