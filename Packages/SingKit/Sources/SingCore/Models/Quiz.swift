@@ -266,7 +266,7 @@ public struct QuizTheme: Codable, Sendable, Hashable, Identifiable {
 }
 
 /// The song once it is revealed.
-public struct QuizSong: Codable, Sendable, Hashable {
+public struct QuizSong: Codable, Sendable, Hashable, Identifiable {
     public var id: SongID
     public var title: String
     public var artist: String
@@ -603,6 +603,8 @@ public struct QuizStats: Codable, Sendable, Hashable {
     public var holderName: String?
     public var holderWins: Int?
     public var holderCagnotte: Int?
+    /// The holder's singers, so the next match preselects them.
+    public var holderSingerIDs: [SingerID]?
     /// Every player's cagnotte, largest first.
     public var cagnottes: [RankedName]?
 

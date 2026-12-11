@@ -281,6 +281,9 @@ extension HostController {
         await quizWait(7, skippable: true)
     }
 
+    /// The title holder kept between games.
+    public var quizHolder: QuizChampion? { quizChampion }
+
     /// The title card between the parts of a match: who plays the shared song, the finale.
     func quizStageTitle() async {
         guard quiz?.state.phase == .roundIntro else { return }
@@ -1100,6 +1103,7 @@ extension HostController {
             s.streakHolder = champion?.name
             s.holderName = champion?.name
             s.holderWins = champion?.streak
+            s.holderSingerIDs = champion?.singerIDs
             s.holderCagnotte = champion.map { c in banks[QuizChampion.key(QuizPlayer(id: c.playerID, name: c.name, colorHex: "", singerIDs: c.singerIDs))] ?? c.cagnotte ?? 0 }
             s.cagnottes = banks.filter { $0.value > 0 }.sorted { $0.value > $1.value }.prefix(8).map { k, v in
                 RankedName(name: playerNames[k] ?? String(k.split(separator: ":").last ?? ""), count: v)
