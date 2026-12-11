@@ -166,12 +166,21 @@ public struct QuizSettingsSections: View {
                 Toggle("Demander le mode à l'ouverture", isOn: system.askModeAtLaunch)
             }
             Toggle("Passer au quiz après la chanson en cours", isOn: $quiz.switchAfterSong)
-            Picker("Niveaux du Parcours", selection: $quiz.levels) {
+            Stepper("Le Match : \(quiz.replaysPerSong) réécoute\(quiz.replaysPerSong > 1 ? "s" : "") par chanson", value: $quiz.replaysPerSong, in: 0...3)
+            Stepper("Chanson commune : jusqu'à \(quiz.commonMaxWords) mots", value: $quiz.commonMaxWords, in: 15...80, step: 5)
+            Toggle("Finale pour le gagnant du Match", isOn: $quiz.finale)
+            Toggle("Quitte ou double après le dernier palier", isOn: $quiz.doubleOrNothing)
+                .disabled(!quiz.finale)
+            Toggle("Défi du tenant du titre après un Parcours", isOn: $quiz.championChallenge)
+            VStack(alignment: .leading) {
+                Text("Voix d'origine avant le blanc : \(Int((quiz.originalVoice * 100).rounded())) %")
+                Slider(value: $quiz.originalVoice, in: 0...1, step: 0.05)
+                Text("Réglable aussi pendant la partie ; la voix disparaît juste avant les paroles manquantes.").font(.caption).foregroundStyle(.secondary)
+            }
+            Picker("Niveaux du Parcours et de Tous ensemble", selection: $quiz.levels) {
                 Text("10 à 30 (court)").tag([10, 20, 30])
                 Text("10 à 50").tag([10, 20, 30, 40, 50])
             }
-            Toggle("Quitte ou double à la fin", isOn: $quiz.finale)
-            Toggle("Défi du tenant du titre après un Parcours", isOn: $quiz.championChallenge)
             Stepper("Tous ensemble : \(quiz.partyRounds) manches", value: $quiz.partyRounds, in: 3...20)
             Toggle("Points partiels (mots justes)", isOn: $quiz.partialPoints)
         } header: { Text("La Suite !") }
@@ -188,7 +197,7 @@ public struct QuizSettingsSections: View {
             Toggle("Valider en maintenant le bouton", isOn: $quiz.holdToLock)
             Toggle("Montrer le nombre de lettres", isOn: $quiz.showLetterCount)
             Toggle("Montrer la réponse en direct sur la TV", isOn: $quiz.showLiveGuessOnTV)
-            Stepper("Joker Deux mots : \(quiz.jokers.deuxMots)", value: $quiz.jokers.deuxMots, in: 0...5)
+            Stepper("Tous ensemble, joker Deux mots : \(quiz.jokers.deuxMots)", value: $quiz.jokers.deuxMots, in: 0...5)
             Stepper("Joker Initiales : \(quiz.jokers.initiales)", value: $quiz.jokers.initiales, in: 0...5)
             Stepper("Joker Réécoute : \(quiz.jokers.reecoute)", value: $quiz.jokers.reecoute, in: 0...5)
         }

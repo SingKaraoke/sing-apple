@@ -21,7 +21,7 @@ struct QuizPane: View {
                     QuizHostControls(host: host, q: q)
                 } else {
                     if let q = host.quiz?.state {
-                        QuizResultBanner(q: q, rematch: q.challengeAvailable == true ? { host.quizFromMac(.quizControl(.next)) } : nil)
+                        QuizResultBanner(q: q, rematch: nil)
                     }
                     QuizSetupForm(host: host)
                     QuizStatsSection(host: host)
@@ -35,7 +35,7 @@ struct QuizPane: View {
 
 struct QuizSetupForm: View {
     var host: HostController
-    @State private var format: QuizFormat = .parcours
+    @State private var format: QuizFormat = .match
     @State private var picked: [SingerID] = []
     @State private var team = false
     @State private var mics: [SingerID: String] = [:]
@@ -48,10 +48,9 @@ struct QuizSetupForm: View {
 
     private var maxPlayers: Int {
         switch format {
-        case .parcours: team ? 8 : 1
-        case .duel: 2
+        case .match, .duel: 2
         case .ensemble: 8
-        case .entrainement: 1
+        case .parcours, .entrainement: 1
         }
     }
 
@@ -67,7 +66,7 @@ struct QuizSetupForm: View {
                 .glassEffect(.regular.tint(.orange.opacity(0.15)), in: RoundedRectangle(cornerRadius: 18))
             }
             Text("Nouvelle partie").font(.title2.bold())
-            HStack(spacing: 12) {
+            LazyVGrid(columns: [GridItem(.adaptive(minimum: 200), spacing: 12)], spacing: 12) {
                 ForEach(QuizFormat.allCases, id: \.self) { f in
                     Button { withAnimation(.snappy) { format = f; trimPlayers() } } label: {
                         VStack(alignment: .leading, spacing: 8) {
@@ -85,10 +84,12 @@ struct QuizSetupForm: View {
 
             VStack(alignment: .leading, spacing: 10) {
                 HStack {
-                    Text(format == .duel ? "Les deux joueurs" : (format == .ensemble ? "Les joueurs" : "Le joueur")).font(.headline)
-                    if format == .parcours { Toggle("En équipe", isOn: $team).toggleStyle(.switch).onChange(of: team) { trimPlayers() } }
+                    Text(format == .match ? "Le tenant du titre et le challenger" : format == .duel ? "Les deux joueurs" : (format == .ensemble ? "Les joueurs" : "Le joueur")).font(.headline)
                     Spacer()
                     Text("\(picked.count)/\(maxPlayers)").foregroundStyle(.secondary)
+                }
+                if format == .match {
+                    Text(holderLine).font(.callout).foregroundStyle(.secondary)
                 }
                 FlowLayout(spacing: 8) {
                     ForEach(host.singers.filter { $0.isGuest != true }) { s in
@@ -98,6 +99,7 @@ struct QuizSetupForm: View {
                                 Circle().fill(Color(hex: s.colorHex)).frame(width: 10, height: 10)
                                 if let e = s.emoji { Text(e) }
                                 Text(s.name)
+                                if format == .match, host.quizHolder?.singerIDs.contains(s.id) == true { Image(systemName: "crown.fill").foregroundStyle(.yellow) }
                             }
                             .padding(.horizontal, 12).padding(.vertical, 7)
                         }
@@ -125,7 +127,8 @@ struct QuizSetupForm: View {
                     Text("Illimité").tag(0.0)
                     ForEach([15.0, 20, 30, 45, 60], id: \.self) { Text("\(Int($0)) s").tag($0) }
                 }
-                if format == .parcours { Toggle("Proposer « Quitte ou double » à la fin", isOn: $finale) }
+                if format == .match { Toggle("Finale pour le gagnant", isOn: $finale) }
+                if format == .parcours { Toggle("Quitte ou double à la fin", isOn: $finale) }
                 if format == .ensemble { Stepper("\(rounds) manches", value: $rounds, in: 3...20) }
                 if format == .entrainement {
                     Picker("Chanson", selection: $songID) {
@@ -149,8 +152,21 @@ struct QuizSetupForm: View {
             }
             .buttonStyle(.glassProminent)
             .controlSize(.large)
-            .disabled(picked.isEmpty || (format == .duel && picked.count < 2) || starting)
+            .disabled(picked.isEmpty || ((format == .match || format == .duel) && picked.count < 2) || starting)
         }
+        .onAppear(perform: preselectHolder)
+    }
+
+    private var holderLine: String {
+        guard let h = host.quizHolder else { return "Pas encore de tenant du titre : le premier choisi défend le titre." }
+        return "Tenant du titre : \(h.name), \(h.streak) victoire\(h.streak > 1 ? "s" : "") · cagnotte \((h.cagnotte ?? 0).formatted()) pts. Choisissez un challenger."
+    }
+
+    /// The holder is picked first; the challenger is the one added next.
+    private func preselectHolder() {
+        guard format == .match, picked.isEmpty, let h = host.quizHolder, h.singerIDs.count == 1,
+              let id = h.singerIDs.first, host.singers.contains(where: { $0.id == id }) else { return }
+        picked = [id]
     }
 
     private func name(_ id: SingerID) -> String { host.singers.first { $0.id == id }?.name ?? "?" }
@@ -171,7 +187,7 @@ struct QuizSetupForm: View {
     private var setup: QuizSetup {
         let singers = picked.compactMap { id in host.singers.first { $0.id == id } }
         var players: [QuizPlayer]
-        if team, format == .parcours, singers.count > 1 {
+        if team, format == .ensemble, singers.count > 1 {
             players = [QuizPlayer(name: singers.map(\.name).joined(separator: " & "), emoji: singers.first?.emoji, colorHex: singers[0].colorHex,
                                   singerIDs: singers.map(\.id), micSourceID: mics[singers[0].id])]
         } else {
@@ -180,7 +196,7 @@ struct QuizSetupForm: View {
         if players.isEmpty { players = [] }
         return QuizSetup(format: format, players: players, songID: format == .entrainement ? songID : nil,
                          strictness: strictness, answerSeconds: timer > 0 ? timer : nil,
-                         finale: format == .parcours ? finale : nil, partyRounds: format == .ensemble ? rounds : nil)
+                         finale: format == .match || format == .parcours ? finale : nil, partyRounds: format == .ensemble ? rounds : nil)
     }
 }
 
@@ -211,21 +227,49 @@ struct QuizHostControls: View {
 
             controls
 
+            HStack(spacing: 10) {
+                Image(systemName: "person.wave.2.fill").foregroundStyle(.secondary)
+                Text("Voix d'origine")
+                Slider(value: Binding(get: { q.voiceVolume ?? host.settings.quiz.originalVoice }, set: { host.quizSetVoice($0) }), in: 0...1)
+                    .frame(maxWidth: 260)
+                Text("\(Int(((q.voiceVolume ?? host.settings.quiz.originalVoice) * 100).rounded())) %").monospacedDigit().frame(width: 48, alignment: .trailing)
+                Text("coupée juste avant le blanc").font(.caption).foregroundStyle(.secondary)
+            }
+
             if q.phase == .board, !q.themes.isEmpty {
                 VStack(alignment: .leading, spacing: 8) {
-                    Text("Choisir le thème pour le joueur").font(.headline)
+                    Text("Choisir le thème pour \(q.currentPlayerIDs.first.flatMap(q.player)?.name ?? "le joueur")").font(.headline)
                     HStack {
                         ForEach(q.themes) { t in
-                            Button { host.quizFromMac(.quizChooseTheme(themeID: t.id)) } label: { Label(t.name, systemImage: t.symbol) }
+                            Button { host.quizFromMac(.quizChooseTheme(themeID: t.id)) } label: {
+                                Label(t.points.map { "\(t.name) · \($0)" } ?? t.name, systemImage: t.symbol)
+                            }
+                            .buttonStyle(.glass)
+                        }
+                    }
+                }
+            }
+            if q.phase == .songChoice, let songs = q.songChoices {
+                VStack(alignment: .leading, spacing: 8) {
+                    Text("Choisir la chanson pour \(q.currentPlayerIDs.first.flatMap(q.player)?.name ?? "le joueur")").font(.headline)
+                    HStack {
+                        ForEach(songs) { s in
+                            Button { host.quizFromMac(.quizChooseTheme(themeID: "song-\(s.id)")) } label: { Label("\(s.title) — \(s.artist)", systemImage: "music.note") }
                                 .buttonStyle(.glass)
                         }
                     }
                 }
             }
+            if q.stage == .common, let iso = q.isolatedIDs?.compactMap(q.player), !iso.isEmpty {
+                Label("\(iso.map(\.name).joined(separator: ", ")) est isolé : sa tablette est masquée.", systemImage: "headphones").foregroundStyle(.secondary)
+            }
+            if q.stage == .finale {
+                Label("Cagnotte en jeu : \((q.finaleSecured ?? 0).formatted()) pts sécurisés · palier \(min((q.finaleStep ?? 0) + 1, 5))", systemImage: "star.circle.fill")
+            }
             if q.phase == .finaleOffer {
                 HStack {
                     Button("Je m'arrête") { host.quizFromMac(.quizFinale(play: false)) }.buttonStyle(.glass)
-                    Button("Quitte ou double") { host.quizFromMac(.quizFinale(play: true)) }.buttonStyle(.glassProminent)
+                    Button((q.finaleStep ?? 0) >= 5 ? "Quitte ou double" : "Je continue") { host.quizFromMac(.quizFinale(play: true)) }.buttonStyle(.glassProminent)
                 }
             }
             if q.blank != nil, [.stopped, .answering, .locked, .suspense, .reveal, .outcome, .playOut].contains(q.phase) {
@@ -253,7 +297,7 @@ struct QuizHostControls: View {
             Button { host.quizFromMac(.quizControl(.replay)) } label: { Label("Rejouer la manche", systemImage: "arrow.counterclockwise") }
             Button { host.quizFromMac(.quizControl(.skip)) } label: { Label("Passer", systemImage: "forward.fill") }
             Button { host.quizFromMac(.quizControl(.next)) } label: { Label("Suivant", systemImage: "chevron.right.2") }
-                .disabled(![.outcome, .playOut, .gameOver, .intro, .duelNext].contains(q.phase))
+                .disabled(![.outcome, .playOut, .gameOver, .intro, .roundIntro, .board, .songChoice].contains(q.phase))
             Spacer()
             Button(role: .destructive) { host.quizFromMac(.quizControl(.end)) } label: { Label("Terminer", systemImage: "stop.fill") }
         }
@@ -310,9 +354,12 @@ struct QuizResultBanner: View {
                 Text("Partie terminée").font(.headline)
                 let ranked = q.players.sorted { (q.scores[$0.id] ?? 0) > (q.scores[$1.id] ?? 0) }
                 Text(ranked.map { "\($0.name) \(q.scores[$0.id] ?? 0)" }.joined(separator: " · ")).foregroundStyle(.secondary)
+                if q.format == .match, let w = q.winnerIDs?.first.flatMap(q.player) {
+                    Text("\(w.name) : \(q.title ?? "vainqueur")\(q.stage == .finale ? " · finale \((q.finaleSecured ?? 0).formatted()) pts" : "")").bold()
+                }
             }
             Spacer()
-            if let rematch { Button("Défier le tenant du titre", action: rematch).buttonStyle(.glassProminent) }
+            if let rematch { Button("Revanche", action: rematch).buttonStyle(.glassProminent) }
         }
         .padding(16)
         .glassEffect(.regular, in: RoundedRectangle(cornerRadius: 18))
@@ -333,9 +380,17 @@ struct QuizStatsSection: View {
                     StatTile(value: "\(Int((s.wordAccuracy * 100).rounded())) %", label: "mots justes")
                     StatTile(value: "\(s.longestStreak)", label: s.streakHolder.map { "plus longue série (\($0))" } ?? "plus longue série")
                 }
+                if let h = s.holderName {
+                    HStack(spacing: 16) {
+                        StatTile(value: h, label: "tenant du titre")
+                        StatTile(value: "\(s.holderWins ?? 0)", label: "victoires d'affilée")
+                        StatTile(value: "\((s.holderCagnotte ?? 0).formatted())", label: "sa cagnotte (pts)")
+                    }
+                }
                 HStack(alignment: .top, spacing: 16) {
                     RankCard(title: "Thèmes préférés", rows: s.favouriteThemes.map { ($0.name, $0.count, nil) })
                     RankCard(title: "Meilleurs joueurs", rows: s.topPlayers.map { ($0.name, $0.count, $0.colorHex) })
+                    if let c = s.cagnottes, !c.isEmpty { RankCard(title: "Cagnottes", rows: c.map { ($0.name, $0.count, nil) }) }
                 }
             } else if stats != nil {
                 Text("Aucune partie pour l'instant.").foregroundStyle(.secondary)

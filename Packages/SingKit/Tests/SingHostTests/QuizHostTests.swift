@@ -28,11 +28,12 @@ struct QuizHostTests {
         #expect(host.mode == .quiz)
         #expect(host.settings.system.lastMode == "quiz")
         await #expect(throws: ErrorBody.self) {
-            try await host.quizStart(QuizSetup(format: .parcours, players: [QuizPlayer(name: "Léa", colorHex: "#FFB547")]), pad: nil)
+            try await host.quizStart(QuizSetup(format: .match, players: [QuizPlayer(name: "Léa", colorHex: "#FFB547")]), pad: nil)
         }
 
         let lea = QuizPlayer(id: "lea", name: "Léa", colorHex: "#FFB547")
-        let engine = QuizEngine(setup: QuizSetup(format: .parcours, players: [lea], seed: 7), settings: host.settings.quiz)
+        let tom = QuizPlayer(id: "tom", name: "Tom", colorHex: "#7BE07B")
+        let engine = QuizEngine(setup: QuizSetup(format: .match, players: [lea, tom], seed: 7), settings: host.settings.quiz)
         host.quiz = engine
         host.quizGameRow = await host.insertQuizGame(engine)
         #expect(host.quizGameRow != nil)

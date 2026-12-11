@@ -644,6 +644,10 @@ public final class MicEngine {
     private func startOnce(macMic: Bool) throws {
         if !macMic, inputTouched { rebuildEngine() }
         usesMacMic = macMic
+        // A short hardware buffer on the speakers' device: the voice comes back about 5 ms after it arrives.
+        if let out = AudioDevices.device(uid: outputUID)?.id ?? AudioDevices.defaultDevice(input: false) {
+            AudioDevices.setBufferSize(out, frames: 256)
+        }
         if !macMic { return try startPhonesOnly() }
         inputTouched = true
         // On macOS one engine drives one device: a chosen mic and output are joined in a private aggregate.

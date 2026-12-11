@@ -262,17 +262,19 @@ struct ProgressLine: View {
     }
 }
 
-/// Apple Music style column: every line keeps its size, the column glides so the sung line sits
-/// at the same height, lines follow each other in a short wave, and distance adds blur and fade.
-/// One line at a time, in place: the line being sung large in the middle, the previous and next lines
-/// smaller above and below when those options are on. Lines change with a quick crossfade, never a scroll.
+/// Apple Music style column: every line keeps its size and the column glides so the sung line sits
+/// at the same height. Lines follow each other in a short wave (the nearest move first), and distance
+/// from the sung line adds blur and fade. A long silence shows the three dots in the sung line's place.
 struct LyricsColumn: View {
     var lyrics: Lyrics
     var time: TimeInterval
     var settings: TVDisplaySettings
     var singers: [Singer]
     var scale: CGFloat
+    /// Where the sung line sits, as a fraction of the height.
+    var anchor: CGFloat = 0.36
     @Environment(\.singTheme) private var theme
+    @State private var heights: [Int: CGFloat] = [:]
 
     /// Voices alternate sides: first on the left, second on the right, and so on.
     private func alignment(_ line: LyricLine, in l: Lyrics) -> HorizontalAlignment {
@@ -293,63 +295,71 @@ struct LyricsColumn: View {
         return i
     }
 
+    /// Dots stand for a silence as a row of their own, before the line they lead to.
+    private static let dotsID = -1
+
     var body: some View {
         GeometryReader { geo in
             let size = settings.lyricSize * scale
-            // A whole line is always shown at once: a long one wraps onto a second row, and one that would
-            // need more than two rows gets a slightly smaller type instead of being cut into pieces.
             let maxChars = max(14, Int(geo.size.width / (size * 0.5)))
             let l = lyrics
             let lines = l.lines
             let focus = focusIndex(l)
             let focusLine = lines[focus]
             let waiting = time < focusLine.start - 0.2
-            // A long silence is a step of its own, like a line: the dots alone, nothing above or below.
             let pause = settings.showCountdown ? l.breakProgress(at: time) : nil
-            let slot = pause == nil ? focus : -1 - focus
-            let showPrev = settings.showPreviousLine && focus > 0 && pause == nil && !(settings.showCountdown && l.hasBreak(before: focus))
-            let showNext = settings.showNextLine && focus + 1 < lines.count && pause == nil && !(settings.showCountdown && l.hasBreak(before: focus + 1))
-            let small = size * 0.56
-            let step = AnyTransition.asymmetric(insertion: .opacity.combined(with: .scale(scale: 0.96)), removal: .opacity)
+            let before = settings.showPreviousLine ? 3 : 0
+            let after = settings.showNextLine ? 6 : 0
+            let lo = max(0, focus - before), hi = min(lines.count - 1, focus + after)
+            let gap = size * 0.42
+            let estimate = size * 1.3
+            let dotsHeight = 60 * scale
+            // Rows in order, each with its offset from the anchor: the anchor row (dots in a silence, else the sung line) at 0.
+            let rows: [(id: Int, y: CGFloat)] = {
+                var ids = Array(lo...hi)
+                if pause != nil, let k = ids.firstIndex(of: focus) { ids.insert(Self.dotsID, at: k) }
+                let anchorID = pause != nil ? Self.dotsID : focus
+                func h(_ id: Int) -> CGFloat { id == Self.dotsID ? dotsHeight : heights[id] ?? estimate }
+                guard let a = ids.firstIndex(of: anchorID) else { return [] }
+                var out = Array(repeating: (id: 0, y: CGFloat(0)), count: ids.count)
+                out[a] = (anchorID, 0)
+                var y: CGFloat = 0
+                for k in stride(from: a - 1, through: 0, by: -1) { y -= h(ids[k]) + gap; out[k] = (ids[k], y) }
+                y = 0
+                for k in (a + 1)..<max(a + 1, ids.count) { y += h(ids[k - 1]) + gap; out[k] = (ids[k], y) }
+                return out
+            }()
+            let top = geo.size.height * anchor
 
-            VStack(spacing: size * 0.38) {
-                ZStack {
-                    if showPrev {
-                        lineView(lines[focus - 1], in: l, state: .past, size: small)
-                            .frame(maxWidth: .infinity, alignment: Alignment(horizontal: alignment(lines[focus - 1], in: l), vertical: .center))
-                            .id("p\(focus - 1)")
-                            .transition(.opacity)
+            ZStack(alignment: .top) {
+                ForEach(rows, id: \.id) { row in
+                    let d = row.id == Self.dotsID ? 0 : abs(row.id - focus) + (pause != nil && row.id >= focus ? 1 : 0)
+                    Group {
+                        if row.id == Self.dotsID, let p = pause {
+                            CountdownDots(progress: p, scale: scale)
+                                .frame(maxWidth: .infinity, alignment: Alignment(horizontal: alignment(focusLine, in: l), vertical: .center))
+                                .frame(height: dotsHeight)
+                        } else {
+                            let line = lines[row.id]
+                            let state: LineState = row.id < focus ? .past : (row.id > focus || waiting || pause != nil ? .upcoming : .current)
+                            lineView(line, in: l, state: state, size: fitted(size, line, rowChars: maxChars))
+                                .frame(maxWidth: .infinity, alignment: Alignment(horizontal: alignment(line, in: l), vertical: .center))
+                                .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { heights[row.id] = $0 }
+                                .scaleEffect(state == .current ? 1 : 0.94, anchor: alignment(line, in: l) == .trailing ? .trailing : .leading)
+                                .blur(radius: state == .current ? 0 : min(CGFloat(d) * 1.6, 7) * scale)
+                                .opacity(state == .current ? 1 : max(0.12, (row.id < focus ? 0.5 : 0.62) - Double(d - 1) * 0.1))
+                        }
                     }
+                    .offset(y: top + row.y)
+                    // The wave: the rows nearest the sung line move first.
+                    .animation(.spring(response: 0.62, dampingFraction: 0.86).delay(Double(min(d, 6)) * 0.035), value: focus)
+                    .animation(.spring(response: 0.62, dampingFraction: 0.86), value: pause != nil)
+                    .transition(.opacity)
                 }
-                .frame(minHeight: small * 1.2)
-
-                ZStack {
-                    if let p = pause {
-                        CountdownDots(progress: p, scale: scale)
-                            .frame(maxWidth: .infinity, alignment: Alignment(horizontal: alignment(focusLine, in: l), vertical: .center))
-                            .id("dots\(focus)")
-                            .transition(.identity)
-                    } else {
-                        lineView(focusLine, in: l, state: waiting ? .upcoming : .current, size: fitted(size, focusLine, rowChars: maxChars))
-                            .frame(maxWidth: .infinity, alignment: Alignment(horizontal: alignment(focusLine, in: l), vertical: .center))
-                            .id("c\(focus)")
-                            .transition(step)
-                    }
-                }
-                .frame(minHeight: size * 1.3)
-
-                ZStack {
-                    if showNext {
-                        lineView(lines[focus + 1], in: l, state: .upcoming, size: small)
-                            .frame(maxWidth: .infinity, alignment: Alignment(horizontal: alignment(lines[focus + 1], in: l), vertical: .center))
-                            .id("n\(focus + 1)")
-                            .transition(.opacity)
-                    }
-                }
-                .frame(minHeight: small * 1.2)
             }
-            .frame(width: geo.size.width, height: geo.size.height, alignment: .center)
-            .animation(.easeInOut(duration: 0.3), value: slot)
+            .frame(width: geo.size.width, height: geo.size.height, alignment: .top)
+            .mask(LinearGradient(stops: [.init(color: .clear, location: 0), .init(color: .white, location: 0.12),
+                                         .init(color: .white, location: 0.85), .init(color: .clear, location: 1)], startPoint: .top, endPoint: .bottom))
             .animation(.easeInOut(duration: 0.35), value: waiting)
         }
     }

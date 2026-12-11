@@ -94,17 +94,25 @@ struct SnapshotTests {
         try render("quiz-lobby", model, time: 0)
         let lea = QuizPlayer(id: "a", name: "Léa", colorHex: "#FFB547")
         let tom = QuizPlayer(id: "b", name: "Tom", colorHex: "#7BE07B")
-        var q = QuizState(phase: .intro, phaseStartedAt: .now.addingTimeInterval(-2), format: .parcours, players: [lea], levels: [10, 20, 30, 40, 50])
-        q.ladder[0].right = true
-        q.ladder[0].theme = "Les années 80"
-        q.levelIndex = 1
-        q.scores["a"] = 10
+        var q = QuizState(phase: .intro, phaseStartedAt: .now.addingTimeInterval(-2), format: .match, players: [lea, tom], levels: [10, 20, 30, 40, 50])
+        q.stage = .themes
+        q.holderID = "a"
+        q.currentPlayerIDs = ["b"]
+        q.scores = ["a": 20, "b": 0]
         model.quiz = q
         try render("quiz-title", model, time: 0)
         q.phase = .board
-        q.themes = [QuizTheme(id: "t1", name: "Les années 80", kind: "decade", symbol: "clock.arrow.circlepath", count: 12), QuizTheme(id: "t2", name: "Amour", kind: "keyword", symbol: "heart.fill", count: 9)]
+        q.themes = [QuizTheme(id: "t1", name: "Les années 80", kind: "decade", symbol: "clock.arrow.circlepath", count: 12, points: 10),
+                    QuizTheme(id: "t2", name: "Amour", kind: "keyword", symbol: "heart.fill", count: 9, points: 30),
+                    QuizTheme(id: "t3", name: "La nuit", kind: "keyword", symbol: "moon.stars.fill", count: 7, points: 40),
+                    QuizTheme(id: "t4", name: "Surprise", kind: "random", symbol: "shuffle", count: 20, points: 50)]
         model.quiz = q
         try render("quiz-board", model, time: 0)
+        q.phase = .songChoice
+        q.chosenThemeID = "t2"
+        q.songChoices = [QuizSong(id: 1, title: "Neon Harbor", artist: "The Paper Lanterns"), QuizSong(id: 2, title: "Les Quais", artist: "Lumière Bleue")]
+        model.quiz = q
+        try render("quiz-song-choice", model, time: 0)
         q.phase = .songReveal
         q.phaseStartedAt = .now.addingTimeInterval(-2)
         q.chosenThemeID = "t2"
@@ -131,15 +139,28 @@ struct SnapshotTests {
         q.roundPoints = ["a": 20]
         model.quiz = q
         try render("quiz-outcome", model, time: 0)
-        var duel = QuizState(phase: .duelNext, format: .duel, players: [lea, tom], levels: [])
-        duel.duelWords = 5
-        duel.scores = ["a": 2, "b": 1]
-        model.quiz = duel
-        try render("quiz-duel", model, time: 0)
+        var common = q
+        common.phase = .roundIntro
+        common.phaseStartedAt = .now.addingTimeInterval(-3)
+        common.stage = .common
+        common.currentPlayerIDs = ["b"]
+        common.isolatedIDs = ["a"]
+        model.quiz = common
+        try render("quiz-common-intro", model, time: 0)
+        var finale = q
+        finale.stage = .finale
+        finale.phase = .finaleOffer
+        finale.currentPlayerIDs = ["a"]
+        finale.finaleValues = [1000, 2000, 5000, 10000, 20000]
+        finale.finaleStep = 2
+        finale.finaleSecured = 2000
+        model.quiz = finale
+        try render("quiz-finale-offer", model, time: 0)
         q.phase = .gameOver
         q.phaseStartedAt = .now.addingTimeInterval(-6)
         q.scores["a"] = 150
-        q.title = "Légende"
+        q.title = "Garde son titre"
+        q.champion = QuizChampion(playerID: "a", name: "Léa", streak: 3, bestStreak: 3, cagnotte: 7000)
         q.winnerIDs = ["a"]
         model.quiz = q
         try render("quiz-gameover", model, time: 0)
