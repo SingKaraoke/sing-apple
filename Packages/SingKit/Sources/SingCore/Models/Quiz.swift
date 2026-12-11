@@ -7,19 +7,42 @@ public enum AppMode: String, Codable, Sendable, CaseIterable {
 }
 
 public enum QuizFormat: String, Codable, Sendable, CaseIterable {
-    /// One player or team climbs the levels, two themes offered at each.
-    case parcours
-    /// Two players on the same song, taking turns with longer and longer blanks.
-    case duel
+    /// The title holder against a challenger: themes, then a shared song, then the winner's finale.
+    case match
     /// Every tablet answers the same blank in secret.
     case ensemble
     /// One player, any song, unlimited jokers, no points.
     case entrainement
+
+    /// Games saved by older versions ("parcours", "duel") read as a match.
+    public init(from decoder: Decoder) throws {
+        let raw = try decoder.singleValueContainer().decode(String.self)
+        self = QuizFormat(rawValue: raw) ?? .match
+    }
+}
+
+/// The three parts of a match.
+public enum QuizMatchStage: String, Codable, Sendable, CaseIterable {
+    /// Five themes on the board, two songs each.
+    case themes
+    /// Both players on the same song, line after line, until a wrong word.
+    case common
+    /// The winner climbs five steps in one song.
+    case finale
 }
 
 public enum QuizPhase: String, Codable, Sendable, CaseIterable {
-    case intro, board, songReveal, playing, approach, stopped, answering, locked, suspense, reveal, outcome, playOut
-    case finaleOffer, duelNext, gameOver, suspended
+    case intro, board, songChoice, songReveal, playing, approach, stopped, answering, locked, suspense, reveal, outcome, playOut
+    /// A title card between the parts of a match.
+    case roundIntro
+    /// Finale: stop with the amount secured, or go on.
+    case finaleOffer
+    case duelNext, gameOver, suspended
+
+    public init(from decoder: Decoder) throws {
+        let raw = try decoder.singleValueContainer().decode(String.self)
+        self = QuizPhase(rawValue: raw) ?? .intro
+    }
 }
 
 public enum QuizJokerKind: String, Codable, Sendable, CaseIterable {
@@ -96,7 +119,12 @@ public struct QuizSettings: Codable, Sendable, Hashable {
     public var showLiveGuessOnTV = true
     public var jokers = QuizJokerCounts()
     public var finale = true
-    public var championChallenge = true
+    /// After the fifth finale step, one more blank to double the finale amount or lose it.
+    public var doubleOrNothing = true
+    /// Times a player may hear the part before the blank again, per song of the themes round.
+    public var replaysPerSong = 1
+    /// Most words the shared song asks, so a perfect run still ends.
+    public var commonMaxWords = 40
     public var partyRounds = 8
     public var partialPoints = false
     public var avoidRepeatsDays: Double = 30
@@ -131,7 +159,9 @@ public struct QuizSettings: Codable, Sendable, Hashable {
         showLiveGuessOnTV = v(.showLiveGuessOnTV, d.showLiveGuessOnTV)
         jokers = v(.jokers, d.jokers)
         finale = v(.finale, d.finale)
-        championChallenge = v(.championChallenge, d.championChallenge)
+        doubleOrNothing = v(.doubleOrNothing, d.doubleOrNothing)
+        replaysPerSong = v(.replaysPerSong, d.replaysPerSong)
+        commonMaxWords = v(.commonMaxWords, d.commonMaxWords)
         partyRounds = v(.partyRounds, d.partyRounds)
         partialPoints = v(.partialPoints, d.partialPoints)
         avoidRepeatsDays = v(.avoidRepeatsDays, d.avoidRepeatsDays)
@@ -222,18 +252,21 @@ public struct QuizTheme: Codable, Sendable, Hashable, Identifiable {
     /// An SF Symbol; Android maps `kind` to its own icon.
     public var symbol: String
     public var count: Int
+    /// Match: what the theme is worth (10 to 50), which also sets how many words are missing.
+    public var points: Int?
 
-    public init(id: String, name: String, kind: String, symbol: String, count: Int) {
+    public init(id: String, name: String, kind: String, symbol: String, count: Int, points: Int? = nil) {
         self.id = id
         self.name = name
         self.kind = kind
         self.symbol = symbol
         self.count = count
+        self.points = points
     }
 }
 
 /// The song once it is revealed.
-public struct QuizSong: Codable, Sendable, Hashable {
+public struct QuizSong: Codable, Sendable, Hashable, Identifiable {
     public var id: SongID
     public var title: String
     public var artist: String
@@ -329,22 +362,36 @@ public struct QuizLevelResult: Codable, Sendable, Hashable {
     }
 }
 
-/// Whoever won the last duel keeps the title until beaten.
+/// Whoever won the last match holds the title until beaten.
 public struct QuizChampion: Codable, Sendable, Hashable {
     public var playerID: String
     public var name: String
     public var colorHex: String?
     public var singerIDs: [SingerID]
+    /// Matches won in a row while holding the title.
     public var streak: Int
     public var bestStreak: Int
+    /// The holder's cagnotte: finale amounts won over every game.
+    public var cagnotte: Int?
 
-    public init(playerID: String, name: String, colorHex: String? = nil, singerIDs: [SingerID] = [], streak: Int = 1, bestStreak: Int = 1) {
+    public init(playerID: String, name: String, colorHex: String? = nil, singerIDs: [SingerID] = [], streak: Int = 1, bestStreak: Int = 1, cagnotte: Int? = nil) {
         self.playerID = playerID
         self.name = name
         self.colorHex = colorHex
         self.singerIDs = singerIDs
         self.streak = streak
         self.bestStreak = bestStreak
+        self.cagnotte = cagnotte
+    }
+
+    /// The same people, whatever the player's id in a given game.
+    public func isSame(as p: QuizPlayer) -> Bool {
+        playerID == p.id || (!p.singerIDs.isEmpty && Set(singerIDs) == Set(p.singerIDs)) || (p.singerIDs.isEmpty && singerIDs.isEmpty && name == p.name)
+    }
+
+    /// The key a player's cagnotte is kept under between games.
+    public static func key(_ p: QuizPlayer) -> String {
+        p.singerIDs.isEmpty ? "name:" + p.name.lowercased() : "singers:" + p.singerIDs.sorted().map(String.init).joined(separator: ",")
     }
 }
 
@@ -445,6 +492,32 @@ public struct QuizState: Codable, Sendable, Hashable {
     public var event: QuizEvent?
     /// After a run, the holder of the title can be challenged.
     public var challengeAvailable: Bool?
+    // MARK: Match
+    public var stage: QuizMatchStage?
+    /// The player defending the title.
+    public var holderID: String?
+    /// Themes round: whose pick it is, 0 to 3.
+    public var turn: Int?
+    /// Two songs to pick from, titles shown.
+    public var songChoices: [QuizSong]?
+    /// Shared song: who plays first and second.
+    public var turnOrder: [String]?
+    /// Shared song: the players who must not see nor hear.
+    public var isolatedIDs: [String]?
+    /// Shared song: the line being sung, from 0, and how many lines (with their words) the song asks.
+    public var segment: Int?
+    public var segmentWords: [Int]?
+    /// The bell rang: the second player took the lead.
+    public var bellRang: Bool?
+    /// Finale: the step being played, from 0 (5 is the double or nothing), and the amount secured.
+    public var finaleStep: Int?
+    public var finaleSecured: Int?
+    /// Finale: what each step secures.
+    public var finaleValues: [Int]?
+    /// Finale: the player is offered to double the amount on one more blank.
+    public var doubleOffered: Bool?
+    /// Cagnottes of the players before this game's finale.
+    public var banks: [String: Int]?
     public var practice: Bool { format == .entrainement }
 
     public init(gameID: String = UUID().uuidString, phase: QuizPhase = .intro, phaseStartedAt: Date = .now, format: QuizFormat, players: [QuizPlayer], levels: [Int]) {
@@ -473,7 +546,28 @@ public struct QuizState: Codable, Sendable, Hashable {
     public func player(_ id: String) -> QuizPlayer? { players.first { $0.id == id } }
 
     /// Value of the round being played.
-    public var currentLevel: Int? { levels.indices.contains(levelIndex) ? levels[levelIndex] : levels.last }
+    public var currentLevel: Int? {
+        switch format {
+        case .match: stage == .themes ? themes.first { $0.id == chosenThemeID }?.points : nil
+        case .ensemble: levels.indices.contains(round) ? levels[round] : levels.last
+        case .entrainement: nil
+        }
+    }
+
+    /// Match: the title holder, then the challenger.
+    public var matchPlayers: [QuizPlayer] {
+        guard let h = holderID, let holder = player(h) else { return players }
+        return [holder] + players.filter { $0.id != h }
+    }
+
+    public func isIsolated(_ id: String) -> Bool { isolatedIDs?.contains(id) == true }
+
+    /// Finale: the amount the step being played would secure (the double for the extra step).
+    public var finaleStake: Int? {
+        guard stage == .finale, let step = finaleStep else { return nil }
+        if let v = finaleValues, v.indices.contains(step) { return v[step] }
+        return (finaleSecured ?? 0) * 2
+    }
 }
 
 /// Mac to pad, several times a second while a player answers: what the recognizer hears.
@@ -505,6 +599,14 @@ public struct QuizStats: Codable, Sendable, Hashable {
     public var jokersUsed: Int
     public var averageSecondsToLock: Double?
     public var recent: [QuizGameSummary]
+    /// The title holder, matches won in a row and their cagnotte.
+    public var holderName: String?
+    public var holderWins: Int?
+    public var holderCagnotte: Int?
+    /// The holder's singers, so the next match preselects them.
+    public var holderSingerIDs: [SingerID]?
+    /// Every player's cagnotte, largest first.
+    public var cagnottes: [RankedName]?
 
     public init(games: Int = 0, rounds: Int = 0, bestScore: Int = 0, bestScorer: String? = nil, wordAccuracy: Double = 0, roundAccuracy: Double = 0, longestStreak: Int = 0, streakHolder: String? = nil, favouriteThemes: [RankedName] = [], topPlayers: [RankedName] = [], jokersUsed: Int = 0, averageSecondsToLock: Double? = nil, recent: [QuizGameSummary] = []) {
         self.games = games

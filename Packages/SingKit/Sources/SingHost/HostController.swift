@@ -104,6 +104,16 @@ public final class HostController: HostAPI {
     @ObservationIgnored var quizLyrics: Lyrics?
     @ObservationIgnored var quizSongRecord: SongRecord?
     @ObservationIgnored var quizLocale: Locale?
+    /// The recognizer engine ready for `quizLocale`, and the preparation of the song's language under way.
+    @ObservationIgnored var quizRecognizer: QuizListener.Engine?
+    @ObservationIgnored var quizRecognitionLanguage: String?
+    @ObservationIgnored var quizRecognitionTask: Task<Void, Never>?
+    /// The song's language for the judge, found from its lyrics when the quiz starts it.
+    @ObservationIgnored var quizSongLanguage: String?
+    /// Finale: the step the first planned blank of the song is for.
+    @ObservationIgnored var quizBlankBase = 0
+    /// Cagnottes between games, by player key.
+    @ObservationIgnored var quizBanks: [String: Int] = [:]
     @ObservationIgnored var quizGameRow: Int64?
     @ObservationIgnored var quizOwnsPlayback = false
     @ObservationIgnored var quizSwitchPending = false
