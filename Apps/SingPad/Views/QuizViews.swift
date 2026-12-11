@@ -132,9 +132,6 @@ struct QuizRoot: View {
                 }
             }
         }
-        .overlay {
-            if let q = model.state.quiz, model.state.settings.tv.immersiveReveal { QuizCelebration(q: q) }
-        }
         .animation(.spring(response: 0.5, dampingFraction: 0.85), value: model.state.quiz?.phase)
     }
 
