@@ -561,12 +561,23 @@ struct CountdownStage: View {
 struct FinishedStage: View {
     var model: TVStageModel
     var scale: CGFloat
+    @State private var shownAt = Date.now
 
     var body: some View {
-        VStack(spacing: 24 * scale) {
-            Text("Bravo!").font(.system(size: 160 * scale, weight: .black, design: .rounded))
-            if let entry = model.nowPlaying.entry, !entry.singers.isEmpty {
-                Text(entry.singers.map(\.name).joined(separator: " & ")).font(.system(size: 54 * scale, weight: .heavy)).opacity(0.85)
+        let entry = model.nowPlaying.entry
+        let colors = (entry?.singers ?? []).compactMap { ScoreShow.color(hex: $0.colorHex) } + ScoreShow.vivid
+        ZStack {
+            ScoreShowEffects(start: model.result?.endedAt ?? shownAt.addingTimeInterval(model.clockOffset - 0.9), clockOffset: model.clockOffset,
+                             key: model.result?.entryID ?? entry?.id ?? "bravo", tier: .bright, colors: colors,
+                             confetti: model.settings.showConfetti, scale: scale, focus: UnitPoint(x: 0.5, y: 0.45))
+                .padding(.horizontal, -140 * scale).padding(.vertical, -80 * scale)
+            VStack(spacing: 24 * scale) {
+                Text("Bravo!").font(.system(size: 160 * scale, weight: .black, design: .rounded))
+                    .foregroundStyle(LinearGradient(colors: [.white, ScoreShow.vivid[0], ScoreShow.vivid[1]], startPoint: .top, endPoint: .bottom))
+                    .shadow(color: ScoreShow.vivid[0].opacity(0.5), radius: 30 * scale)
+                if let entry, !entry.singers.isEmpty {
+                    Text(entry.singers.map(\.name).joined(separator: " & ")).font(.system(size: 54 * scale, weight: .heavy)).opacity(0.85)
+                }
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
