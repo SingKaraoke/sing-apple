@@ -875,6 +875,8 @@ public final class MixGains: @unchecked Sendable {
 }
 
 /// Hands the mixed mics from the input tap to the playback graph, with a small cushion.
+/// With `window` set, it also measures the smallest backlog left after each read over that many samples
+/// and skips whatever stays above `cushion`, so a Wi-Fi burst or clock drift never leaves the voice late.
 final class MonoRing: @unchecked Sendable {
     private let lock = NSLock()
     private var buf = [Float](repeating: 0, count: 1 << 15)
@@ -882,11 +884,15 @@ final class MonoRing: @unchecked Sendable {
     private var available = 0
     private let cushion: Int
     private let ceiling: Int
+    private let window: Int
+    private var lowWater = Int.max
+    private var sinceCheck = 0
 
     /// Keeps about `cushion` samples queued and drops the oldest audio once more than `ceiling` pile up.
-    init(cushion: Int = 1536, ceiling: Int = 4608) {
+    init(cushion: Int = 1536, ceiling: Int = 4608, window: Int = 0) {
         self.cushion = cushion
         self.ceiling = ceiling
+        self.window = window
     }
 
     func write(_ s: [Float]) {
@@ -895,11 +901,7 @@ final class MonoRing: @unchecked Sendable {
                 buf[(readPos + available) % buf.count] = x
                 if available < buf.count { available += 1 } else { readPos = (readPos + 1) % buf.count }
             }
-            if available > ceiling {
-                let drop = available - cushion
-                readPos = (readPos + drop) % buf.count
-                available -= drop
-            }
+            if available > ceiling { skip(available - cushion) }
         }
     }
 
@@ -910,7 +912,28 @@ final class MonoRing: @unchecked Sendable {
             for i in n..<count { out[i] = 0 }
             readPos = (readPos + n) % buf.count
             available -= n
+            guard window > 0 else { return }
+            lowWater = min(lowWater, available)
+            sinceCheck += count
+            if sinceCheck >= window {
+                if lowWater > cushion { skip(lowWater - cushion) }
+                lowWater = Int.max
+                sinceCheck = 0
+            }
         }
+    }
+
+    /// Drops `n` of the oldest samples, crossfading over the cut so it does not click.
+    private func skip(_ n: Int) {
+        let fade = min(32, available - n)
+        let size = buf.count
+        for i in 0..<max(0, fade) {
+            let t = Float(i + 1) / Float(fade + 1)
+            let a = buf[(readPos + i) % size], b = buf[(readPos + n + i) % size]
+            buf[(readPos + n + i) % size] = a * (1 - t) + b * t
+        }
+        readPos = (readPos + n) % size
+        available -= n
     }
 }
 
