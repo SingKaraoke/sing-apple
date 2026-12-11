@@ -23,6 +23,8 @@ struct PadScoreShow: View {
     @Environment(PadModel.self) private var model
     @Environment(\.singTheme) private var theme
     var result: PerformanceResult
+    @State private var ring: CGRect = .zero
+    @State private var area: CGRect = .zero
 
     var body: some View {
         let mine = model.myScore(in: result)
@@ -34,7 +36,9 @@ struct PadScoreShow: View {
             ZStack {
                 BlobBackground(colors: colors, base: theme.background, period: 30, dim: 0.5)
                 ScoreShowEffects(start: result.endedAt, clockOffset: model.clockOffset, key: result.entryID, tier: ScoreShow.tier(grade),
-                                 colors: colors, confetti: model.state.settings.tv.showConfetti, scale: 0.7, focus: UnitPoint(x: 0.28, y: 0.5))
+                                 colors: colors, confetti: model.state.settings.tv.showConfetti, scale: 0.7,
+                                 focus: ScoreShow.focus(of: ring, in: area, fallback: UnitPoint(x: 0.28, y: 0.5)))
+                    .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { area = $0 }
                 HStack(spacing: 48) {
                     hero(t, mine: mine, tint: tint)
                         .frame(maxWidth: .infinity)
@@ -78,6 +82,7 @@ struct PadScoreShow: View {
             .rise(appear(t, 0.2))
             ScoreMedallion(t: t, total: mine?.total ?? result.total, grade: mine?.grade ?? result.grade, color: tint, diameter: 330,
                            label: mine != nil ? String(localized: "Your score") : nil)
+                .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { ring = $0 }
             Text(mine?.title ?? result.title).font(.system(size: 38, weight: .black)).multilineTextAlignment(.center).rise(appear(t, ScoreShow.text))
             Text(mine?.comment ?? result.comment).font(.title3).opacity(0.85).multilineTextAlignment(.center).lineLimit(3).rise(appear(t, ScoreShow.text + 0.3))
         }

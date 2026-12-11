@@ -53,6 +53,8 @@ public enum ScoreShow {
     }
 
     public static let gold = Color(hex: "#FFC145")
+    /// Extra saturated hues mixed into every show so it stays colourful whatever the singers' colours.
+    public static let vivid = ["#FFC145", "#FF7A3D", "#7BE07B", "#B28DFF", "#FFE45C", "#C6F06B"].map(Color.init(hex:))
 
     /// The singers' colours, then the theme's, so the show always has a few to play with.
     public static func palette(_ result: PerformanceResult, theme: SingTheme) -> [Color] {
@@ -62,6 +64,12 @@ public enum ScoreShow {
     }
 
     public static func color(hex: String?) -> Color? { hex.map(Color.init(hex:)) }
+
+    /// Where the score ring sits inside the effects' area, so the burst comes out of the score itself.
+    public static func focus(of ring: CGRect, in area: CGRect, fallback: UnitPoint) -> UnitPoint {
+        guard ring.width > 0, area.width > 0, area.height > 0 else { return fallback }
+        return UnitPoint(x: (ring.midX - area.minX) / area.width, y: (ring.midY - area.minY) / area.height)
+    }
 }
 
 /// Same numbers on every platform: FNV-1a of the entry id, then a 32-bit integer hash.
@@ -112,7 +120,7 @@ public struct ScoreShowEffects: View {
         TimelineView(.animation) { tl in
             let t = tl.date.addingTimeInterval(clockOffset).timeIntervalSince(start)
             Canvas { ctx, size in
-                ShowPainter(t: t, size: size, rnd: ShowRandom(key), tier: tier, colors: colors, confetti: confetti, s: scale,
+                ShowPainter(t: t, size: size, rnd: ShowRandom(key), tier: tier, colors: colors, hues: colors + ScoreShow.vivid, confetti: confetti, s: scale,
                             c: CGPoint(x: size.width * focus.x, y: size.height * focus.y))
                     .paint(&ctx)
             }
@@ -129,6 +137,7 @@ private struct ShowPainter {
     var rnd: ShowRandom
     var tier: ScoreShow.Tier
     var colors: [Color]
+    var hues: [Color]
     var confetti: Bool
     var s: CGFloat
     var c: CGPoint
@@ -138,15 +147,19 @@ private struct ShowPainter {
     /// Camera distance for the 3D bursts: closer particles are bigger, brighter and faster.
     var focal: Double { 1400 * S }
     func color(_ i: Int) -> Color { colors[abs(i) % colors.count] }
+    func hue(_ i: Int) -> Color { hues[abs(i) % hues.count] }
 
     func paint(_ ctx: inout GraphicsContext) {
         vignette(&ctx)
         var glow = ctx
         glow.blendMode = .plusLighter
+        nebula(&glow)
         halo(&glow)
+        if t < ScoreShow.burst + 0.4 { warp(&glow) }
         beams(&glow)
         if t < ScoreShow.burst + 0.2 { converge(&glow); core(&glow) }
         rays(&glow)
+        orbits(&glow)
         shockwaves(&glow, at: ScoreShow.burst, count: 3, color: .white)
         sparks(&glow, at: ScoreShow.burst, count: tier == .gentle ? 160 : 260, id: 1, speed: 1500)
         glitter(&glow)
@@ -173,6 +186,77 @@ private struct ShowPainter {
     private func project(_ x: Double, _ y: Double, _ z: Double) -> (CGPoint, Double) {
         let k = focal / max(focal * 0.25, focal + z)
         return (CGPoint(x: Double(c.x) + x * k, y: Double(c.y) + y * k), k)
+    }
+
+    /// Big soft clouds of colour drifting around the score; bright during the show, quieter once it settles.
+    private func nebula(_ ctx: inout GraphicsContext) {
+        let a = min(1, t / 1.0) * (0.16 + 0.14 * settle)
+        guard a > 0 else { return }
+        for i in 0..<6 {
+            let ang = rnd(i, 101) * .pi * 2 + t * (0.05 + 0.05 * rnd(i, 102)) * (i % 2 == 0 ? 1 : -1)
+            let dist = diag * (0.12 + 0.22 * rnd(i, 103))
+            let pt = CGPoint(x: Double(c.x) + cos(ang) * dist * 1.3, y: Double(c.y) + sin(ang) * dist * 0.7)
+            let r = diag * (0.22 + 0.16 * rnd(i, 104))
+            let col = hue(i + 1)
+            ctx.fill(Path(ellipseIn: CGRect(x: Double(pt.x) - r, y: Double(pt.y) - r, width: r * 2, height: r * 2)),
+                     with: .radialGradient(Gradient(colors: [col.opacity(a), col.opacity(a * 0.4), .clear]), center: pt, startRadius: 0, endRadius: r))
+        }
+    }
+
+    /// Stars rushing at the camera while the light gathers, as if flying into the score.
+    private func warp(_ ctx: inout GraphicsContext) {
+        let fade = min(1, t / 0.4) * (t > ScoreShow.burst ? max(0, 1 - (t - ScoreShow.burst) / 0.4) : 1)
+        guard fade > 0 else { return }
+        let depth = 3000 * S
+        let speed = (900 + 2600 * ScoreShow.easeOut(t / ScoreShow.burst)) * S
+        for i in 0..<180 {
+            let x0 = (rnd(i, 111) * 2 - 1) * Double(size.width) * 0.9
+            let y0 = (rnd(i, 112) * 2 - 1) * Double(size.height) * 0.9
+            func at(_ time: Double) -> (CGPoint, Double) {
+                var z = (rnd(i, 113) * depth - time * speed).truncatingRemainder(dividingBy: depth)
+                if z < 0 { z += depth }
+                let k = focal / (focal * 0.4 + z)
+                return (CGPoint(x: Double(c.x) + x0 * k * 0.5, y: Double(c.y) + y0 * k * 0.5), k)
+            }
+            let (head, k) = at(t)
+            let (tail, k2) = at(t - 0.035)
+            guard k2 < k else { continue }
+            let w = (0.8 + 1.6 * rnd(i, 114)) * S * min(3, k)
+            let a = fade * min(1, k * 0.6)
+            var p = Path()
+            p.move(to: tail)
+            p.addLine(to: head)
+            ctx.stroke(p, with: .linearGradient(Gradient(colors: [hue(i).opacity(0), hue(i).opacity(a), .white.opacity(a)]), startPoint: tail, endPoint: head),
+                       style: StrokeStyle(lineWidth: w, lineCap: .round))
+        }
+    }
+
+    /// Rings of light orbiting the score in 3D, tilted towards the camera; the near side glows, the far side fades.
+    private func orbits(_ ctx: inout GraphicsContext) {
+        guard t > ScoreShow.burst, settle > 0 else { return }
+        let grow = ScoreShow.easeOut((t - ScoreShow.burst) / 0.9)
+        let rings = tier == .legend ? 3 : tier == .gentle ? 1 : 2
+        for ring in 0..<rings {
+            let radius = (300 + 70 * Double(ring)) * S * (0.4 + 0.6 * grow)
+            let tilt = 1.15 + 0.25 * Double(ring)
+            let yaw = Double(ring) * 1.1
+            let spin = t * (0.9 - 0.25 * Double(ring)) * (ring % 2 == 0 ? 1 : -1)
+            let n = 70
+            for j in 0..<n {
+                let a = Double(j) / Double(n) * .pi * 2 + spin
+                let x = cos(a) * radius, y0 = sin(a) * radius
+                let y = y0 * cos(tilt), z = y0 * sin(tilt)
+                let xr = x * cos(yaw) - y * sin(yaw), yr = x * sin(yaw) + y * cos(yaw)
+                let (pt, k) = project(xr, yr, z)
+                let front = 0.25 + 0.75 * (1 - (z / radius + 1) / 2)
+                let r = (1.6 + 2.4 * front) * S * k
+                let col = tier == .legend && ring == 0 ? ScoreShow.gold : hue(ring * 3 + j / 12)
+                let alpha = front * settle * min(1, grow * 1.5)
+                ctx.fill(Path(ellipseIn: CGRect(x: Double(pt.x) - r * 3, y: Double(pt.y) - r * 3, width: r * 6, height: r * 6)),
+                         with: .radialGradient(Gradient(colors: [col.opacity(alpha * 0.5), .clear]), center: pt, startRadius: 0, endRadius: r * 3))
+                ctx.fill(Path(ellipseIn: CGRect(x: Double(pt.x) - r, y: Double(pt.y) - r, width: r * 2, height: r * 2)), with: .color(.white.opacity(alpha * 0.9)))
+            }
+        }
     }
 
     private func vignette(_ ctx: inout GraphicsContext) {
@@ -211,7 +295,7 @@ private struct ShowPainter {
                 p.addLine(to: CGPoint(x: Double(o.x) + cos(toward + width) * diag, y: Double(o.y) + sin(toward + width) * diag))
                 p.closeSubpath()
                 let a = (layer == 0 ? 0.12 : 0.22) * fadeIn * fadeOut * pulse
-                let col = layer == 0 ? color(i) : .white
+                let col = layer == 0 ? hue(i) : .white
                 ctx.fill(p, with: .radialGradient(Gradient(colors: [col.opacity(a), col.opacity(a * 0.35), .clear]), center: o, startRadius: 0, endRadius: diag * 0.9))
             }
             for k in 0..<14 {
@@ -242,7 +326,7 @@ private struct ShowPainter {
             var line = Path()
             line.move(to: tail)
             line.addLine(to: head)
-            let col = color(i)
+            let col = hue(i)
             ctx.stroke(line, with: .color(col.opacity(0.35 * (0.3 + p))), style: StrokeStyle(lineWidth: w * 4, lineCap: .round))
             ctx.stroke(line, with: .linearGradient(Gradient(colors: [.clear, .white.opacity(0.95)]), startPoint: tail, endPoint: head), style: StrokeStyle(lineWidth: w, lineCap: .round))
         }
@@ -281,7 +365,7 @@ private struct ShowPainter {
             let pt = CGPoint(x: Double(c.x) + (Double(size.width) / 2 - Double(c.x)) * f * 2, y: Double(c.y) + (Double(size.height) / 2 - Double(c.y)) * f * 2 + Double(k) * 30 * S)
             let r = (24 + 30 * Double(k)) * S
             ctx.fill(Path(ellipseIn: CGRect(x: Double(pt.x) - r, y: Double(pt.y) - r, width: r * 2, height: r * 2)),
-                     with: .radialGradient(Gradient(colors: [color(k).opacity(a * 0.18), color(k).opacity(a * 0.08), .clear]), center: pt, startRadius: r * 0.6, endRadius: r))
+                     with: .radialGradient(Gradient(colors: [hue(k).opacity(a * 0.18), hue(k).opacity(a * 0.08), .clear]), center: pt, startRadius: r * 0.6, endRadius: r))
         }
     }
 
@@ -311,7 +395,7 @@ private struct ShowPainter {
             p.addLine(to: CGPoint(x: Double(c.x) + cos(ang - w) * len, y: Double(c.y) + sin(ang - w) * len))
             p.addLine(to: CGPoint(x: Double(c.x) + cos(ang + w) * len, y: Double(c.y) + sin(ang + w) * len))
             p.closeSubpath()
-            let col = tier == .legend ? ScoreShow.gold : color(i)
+            let col = tier == .legend ? ScoreShow.gold : hue(i)
             ctx.fill(p, with: .radialGradient(Gradient(colors: [col.opacity(a), .clear]), center: c, startRadius: 60 * S, endRadius: len))
         }
     }
@@ -324,8 +408,9 @@ private struct ShowPainter {
             let a = (1 - x / 1.4) * 0.8
             let rect = CGRect(x: Double(c.x) - r, y: Double(c.y) - r * 0.92, width: r * 2, height: r * 1.84)
             let w = (16 - Double(k) * 4) * S * (1 - x / 1.4) + 1
-            ctx.stroke(Path(ellipseIn: rect), with: .color(col.opacity(a * 0.35)), lineWidth: w * 3)
-            ctx.stroke(Path(ellipseIn: rect), with: .color(col.opacity(a)), lineWidth: w)
+            let ring = k == 0 ? col : hue(k * 2 + 1)
+            ctx.stroke(Path(ellipseIn: rect), with: .color(ring.opacity(a * 0.35)), lineWidth: w * 3)
+            ctx.stroke(Path(ellipseIn: rect), with: .color(ring.opacity(a)), lineWidth: w)
         }
     }
 
@@ -349,7 +434,7 @@ private struct ShowPainter {
             let (tail, _) = pos(x - 0.05)
             let fade = pow(1 - x / life, 1.3) * min(1, 0.35 + 0.65 * k)
             let w = (1.4 + 2.4 * rnd(i, id * 10 + 4)) * S * k
-            let col = tier == .legend && i % 3 == 0 ? ScoreShow.gold : color(i)
+            let col = tier == .legend && i % 3 == 0 ? ScoreShow.gold : hue(i)
             var p = Path()
             p.move(to: tail)
             p.addLine(to: head)
@@ -377,7 +462,7 @@ private struct ShowPainter {
             let tw = 0.5 + 0.5 * sin(x * (14 + 10 * rnd(i, 45)) + Double(i))
             let a = (1 - x / life) * tw * min(1, k)
             let r = (0.8 + 1.4 * rnd(i, 46)) * S * k
-            ctx.fill(Path(ellipseIn: CGRect(x: Double(pt.x) - r, y: Double(pt.y) - r, width: r * 2, height: r * 2)), with: .color((i % 4 == 0 ? color(i) : .white).opacity(a)))
+            ctx.fill(Path(ellipseIn: CGRect(x: Double(pt.x) - r, y: Double(pt.y) - r, width: r * 2, height: r * 2)), with: .color((i % 4 == 0 ? hue(i) : .white).opacity(a)))
         }
     }
 
@@ -395,7 +480,7 @@ private struct ShowPainter {
             let target = CGPoint(x: Double(size.width) * (side == 0 ? 0.08 + 0.3 * rnd(base, 1) : 0.62 + 0.3 * rnd(base, 1)),
                                  y: Double(size.height) * (0.12 + 0.3 * rnd(base, 2)))
             let rise = 0.6
-            let col = tier == .legend && n % 2 == 0 ? ScoreShow.gold : color(n + 1)
+            let col = tier == .legend && n % 2 == 0 ? ScoreShow.gold : hue(n + 1)
             if x < rise {
                 let p = ScoreShow.easeOut(x / rise)
                 let y0 = Double(size.height) + 20
@@ -491,7 +576,7 @@ private struct ShowPainter {
             c2.translateBy(x: px, y: py)
             c2.rotate(by: .radians(e * (2 + 4 * rnd(i, 34))))
             c2.scaleBy(x: cos(e * (4 + 6 * rnd(i, 35))), y: 1)
-            let col = tier == .legend && i % 4 == 0 ? ScoreShow.gold : color(i)
+            let col = tier == .legend && i % 4 == 0 ? ScoreShow.gold : hue(i)
             let shade = (0.75 + 0.25 * sin(e * 7 + Double(i))) * min(1, (9 - x) / 2)
             if i % 5 == 0 {
                 c2.fill(Path(ellipseIn: CGRect(x: -6 * S, y: -6 * S, width: 12 * S, height: 12 * S)), with: .color(col.opacity(0.95 * shade)))
