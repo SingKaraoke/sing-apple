@@ -5,6 +5,8 @@ public extension QuizFormat {
     var title: String {
         switch self {
         case .match: "Le Match"
+        case .parcours: "Le Parcours"
+        case .duel: "Le Duel"
         case .ensemble: "Tous ensemble"
         case .entrainement: "Entraînement"
         }
@@ -13,6 +15,8 @@ public extension QuizFormat {
     var subtitle: String {
         switch self {
         case .match: "Le tenant du titre contre un challenger : les thèmes, la chanson commune, puis la finale."
+        case .parcours: "Seul ou en équipe : des niveaux de plus en plus durs, deux thèmes à chaque fois, puis quitte ou double."
+        case .duel: "Deux joueurs sur la même chanson, chacun son tour, un mot de plus à chaque manche."
         case .ensemble: "Tout le monde répond en secret sur sa tablette, puis on révèle."
         case .entrainement: "Sans points, jokers illimités, la chanson de votre choix."
         }
@@ -21,6 +25,8 @@ public extension QuizFormat {
     var symbol: String {
         switch self {
         case .match: "trophy.fill"
+        case .parcours: "stairs"
+        case .duel: "person.2.fill"
         case .ensemble: "person.3.sequence.fill"
         case .entrainement: "figure.mind.and.body"
         }

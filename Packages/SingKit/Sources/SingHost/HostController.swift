@@ -1455,7 +1455,7 @@ public final class HostController: HostAPI {
         case .ping, .auth:
             break
         case .setMode, .quizStart, .quizResume, .quizChooseTheme, .quizGuess, .quizEditWord, .quizResing, .quizLock, .quizJoker,
-             .quizFinale, .quizOverride, .quizControl, .quizClaim:
+             .quizFinale, .quizOverride, .quizControl, .quizClaim, .quizVoice:
             try await handleQuiz(message, from: pad)
         }
     }

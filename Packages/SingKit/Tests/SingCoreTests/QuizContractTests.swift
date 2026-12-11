@@ -104,8 +104,8 @@ struct QuizContractTests {
         ]
         for (_, data) in files { #expect(!data.isEmpty) }
         // Games saved with the old formats open as a match.
-        #expect(try JSONDecoder().decode(QuizFormat.self, from: Data(#""parcours""#.utf8)) == .match)
-        #expect(try JSONDecoder().decode(QuizFormat.self, from: Data(#""duel""#.utf8)) == .match)
+        #expect(try JSONDecoder().decode(QuizFormat.self, from: Data(#""parcours""#.utf8)) == .parcours)
+        #expect(try JSONDecoder().decode(QuizFormat.self, from: Data(#""duel""#.utf8)) == .duel)
         #expect(try SingProtocol.decoder().decode(LiveState.self, from: files[0].1).quiz == Self.sampleState())
         if let dir = ProcessInfo.processInfo.environment["SING_FIXTURES"] {
             for (name, data) in files { try data.write(to: URL(fileURLWithPath: dir).appendingPathComponent(name)) }

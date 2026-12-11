@@ -99,6 +99,7 @@ struct ModePickerScreen: View {
 struct QuizRoot: View {
     @Environment(PadModel.self) private var model
     @State private var homeAfterGame: String?
+    @State private var endShown: String?
     @State private var pickingSinger = false
     @State private var showingSettings = false
 
@@ -132,7 +133,23 @@ struct QuizRoot: View {
                 }
             }
         }
+        .overlay { celebration }
         .animation(.spring(response: 0.5, dampingFraction: 0.85), value: model.state.quiz?.phase)
+    }
+
+    /// Wins and the final score take the whole screen, as on the TV.
+    @ViewBuilder private var celebration: some View {
+        if let q = model.state.quiz, !q.suspended, q.phase == .outcome || (q.phase == .gameOver && homeAfterGame != q.gameID && endShown != q.gameID) {
+            TimelineView(.periodic(from: .now, by: 1)) { tl in
+                let age = tl.date.addingTimeInterval(model.clockOffset).timeIntervalSince(q.phaseStartedAt)
+                if q.phase == .outcome || age < 9 {
+                    TVStageView(model: model.quizStage(q)) { q.clock?.position(at: .now.addingTimeInterval(model.clockOffset)) ?? 0 }
+                        .ignoresSafeArea()
+                        .onTapGesture { if q.phase == .gameOver { endShown = q.gameID } }
+                        .transition(.opacity.combined(with: .scale(scale: 1.04)))
+                }
+            }
+        }
     }
 
     @ViewBuilder private var content: some View {
@@ -174,9 +191,9 @@ struct QuizHome: View {
 
     private var maxPlayers: Int {
         switch format {
-        case .match: 2
+        case .match, .duel: 2
         case .ensemble: 8
-        case .entrainement: 1
+        case .parcours, .entrainement: 1
         }
     }
 
@@ -214,7 +231,7 @@ struct QuizHome: View {
                     .tint(QuizLook.gold)
                     .disabled(!canStart)
                     if model.canControlLive, !canStart {
-                        Text(format == .match ? "Choisissez le tenant du titre et un challenger." : "Choisissez au moins un joueur à gauche.")
+                        Text(format == .match ? "Choisissez le tenant du titre et un challenger." : format == .duel ? "Choisissez deux joueurs." : "Choisissez au moins un joueur à gauche.")
                             .font(.callout.bold()).foregroundStyle(QuizLook.gold)
                     }
                     if !model.canControlLive {
@@ -245,7 +262,7 @@ struct QuizHome: View {
     }
 
     private var canStart: Bool {
-        model.canControlLive && !picked.isEmpty && (format != .match || picked.count == 2)
+        model.canControlLive && !picked.isEmpty && ((format != .match && format != .duel) || picked.count == 2)
     }
 
     private func formatCard(_ f: QuizFormat) -> some View {
@@ -265,7 +282,7 @@ struct QuizHome: View {
     private var players: some View {
         VStack(alignment: .leading, spacing: 10) {
             HStack {
-                Text(format == .match ? "Le tenant du titre et le challenger" : (format == .ensemble ? "Les joueurs" : "Le joueur")).font(.headline)
+                Text(format == .match ? "Le tenant du titre et le challenger" : format == .duel ? "Les deux joueurs" : (format == .ensemble ? "Les joueurs" : "Le joueur")).font(.headline)
                 Spacer()
                 Text("\(picked.count)/\(maxPlayers)").opacity(0.7)
             }
@@ -288,7 +305,7 @@ struct QuizHome: View {
                     .glassEffect(on ? .regular.tint(Color(hex: s.colorHex).opacity(0.5)).interactive() : .regular.interactive(), in: .capsule)
                 }
             }
-            if format == .match || format == .ensemble {
+            if format == .match || format == .duel || format == .ensemble {
                 Text("Chaque joueur répond sur sa propre tablette : sur les autres, touchez « C'est moi » une fois la partie lancée.")
                     .font(.caption).opacity(0.7)
             }
@@ -332,6 +349,7 @@ struct QuizHome: View {
                 ForEach([15.0, 20, 30, 45, 60], id: \.self) { Text("\(Int($0)) s pour répondre").tag($0) }
             }
             if format == .match { Toggle("Finale pour le gagnant", isOn: $finale) }
+            if format == .parcours { Toggle("Quitte ou double à la fin", isOn: $finale) }
             if format == .ensemble { Stepper("\(rounds) manches", value: $rounds, in: 3...20) }
             let j = model.state.settings.quiz.jokers
             let replays = model.state.settings.quiz.replaysPerSong
@@ -373,7 +391,7 @@ struct QuizHome: View {
         }
         model.send(.quizStart(QuizSetup(format: format, players: players, songID: format == .entrainement ? song?.id : nil,
                                         strictness: strictness, answerSeconds: timer > 0 ? timer : nil,
-                                        finale: format == .match ? finale : nil, partyRounds: format == .ensemble ? rounds : nil)))
+                                        finale: format == .match || format == .parcours ? finale : nil, partyRounds: format == .ensemble ? rounds : nil)))
     }
 }
 
@@ -506,11 +524,74 @@ struct QuizThemeChoice: View {
     }
 }
 
+/// How loud the original singers are before the blank: set at the start of each song, faded out before the missing words.
+struct QuizVoiceControl: View {
+    var q: QuizState
+    @Environment(PadModel.self) private var model
+    @State private var value: Double?
+
+    static func shown(_ q: QuizState) -> Bool {
+        [.intro, .board, .songChoice, .roundIntro, .duelNext, .songReveal, .playing, .approach, .playOut].contains(q.phase)
+    }
+
+    var body: some View {
+        let level = value ?? q.voiceVolume ?? model.state.settings.quiz.originalVoice
+        VStack(alignment: .leading, spacing: 10) {
+            HStack {
+                Label("Voix d'origine", systemImage: "person.wave.2.fill").font(.headline)
+                Spacer()
+                Text("\(Int((level * 100).rounded())) %").font(.headline.monospacedDigit()).foregroundStyle(QuizLook.gold)
+            }
+            HStack(spacing: 12) {
+                Button { set(0) } label: { Image(systemName: "speaker.slash.fill") }.buttonStyle(.plain)
+                Slider(value: Binding(get: { level }, set: { set($0) }), in: 0...1, step: 0.05).tint(QuizLook.gold)
+                Button { set(1) } label: { Image(systemName: "speaker.wave.3.fill") }.buttonStyle(.plain)
+            }
+            .font(.title3)
+            Text("Coupée juste avant les paroles manquantes, elle revient après.").font(.caption).opacity(0.7)
+        }
+        .padding(16)
+        .glassEffect(.regular, in: RoundedRectangle(cornerRadius: 22))
+        .onChange(of: q.voiceVolume) { _, _ in value = nil }
+    }
+
+    private func set(_ v: Double) {
+        value = v
+        model.send(.quizVoice(volume: v))
+    }
+}
+
 struct QuizFinaleButtons: View {
     var q: QuizState
     @Environment(PadModel.self) private var model
 
     var body: some View {
+        if q.format == .parcours { parcours } else { match }
+    }
+
+    /// Parcours: the whole score doubled or halved on one last song.
+    private var parcours: some View {
+        let score = q.scores[q.currentPlayerIDs.first ?? ""] ?? 0
+        return VStack(spacing: 28) {
+            Text("Quitte ou double ?").font(.system(size: 44, weight: .black, design: .rounded)).foregroundStyle(QuizLook.gold)
+            Text("\(score) points en jeu : juste, ils doublent (\(score * 2)) ; une erreur, ils sont divisés par deux (\(score / 2)).")
+                .multilineTextAlignment(.center).font(.title3).opacity(0.85).frame(maxWidth: 560)
+            HStack(spacing: 20) {
+                Button { model.send(.quizFinale(play: false)) } label: {
+                    Label("Je m'arrête (\(score))", systemImage: "hand.raised.fill").font(.title2.bold()).padding(.vertical, 14).frame(maxWidth: .infinity)
+                }
+                .buttonStyle(.glass)
+                Button { model.send(.quizFinale(play: true)) } label: {
+                    Label("Quitte ou double", systemImage: "flame.fill").font(.title2.bold()).padding(.vertical, 14).frame(maxWidth: .infinity)
+                }
+                .buttonStyle(.glassProminent)
+                .tint(QuizLook.gold)
+            }
+            .frame(maxWidth: 620)
+        }
+    }
+
+    @ViewBuilder private var match: some View {
         let secured = q.finaleSecured ?? 0
         let stake = q.finaleStake ?? 0
         let double = (q.finaleStep ?? 0) >= (q.finaleValues?.count ?? 5)
@@ -779,6 +860,7 @@ struct QuizSideColumn: View {
                     .padding(14)
                     .glassEffect(.regular.tint(Color(hex: p.colorHex).opacity(0.2)), in: RoundedRectangle(cornerRadius: 20))
                 }
+                if QuizVoiceControl.shown(q) { QuizVoiceControl(q: q) }
                 if q.blank != nil, ![.board, .intro, .finaleOffer, .songChoice, .roundIntro].contains(q.phase) {
                     jokers(open: open)
                     HStack(spacing: 10) {
@@ -877,6 +959,7 @@ struct QuizSpectator: View {
             ScrollView {
                 VStack(spacing: 14) {
                     scoreboard
+                    if QuizVoiceControl.shown(q) { QuizVoiceControl(q: q) }
                     claims
                     if model.isHost { QuizHostTools(q: q) }
                 }

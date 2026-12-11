@@ -817,8 +817,8 @@ func plan(_ words: [String], start: Double = 100) -> QuizBlankPlan {
     }
 
     @Test func oldFormatsAndPhasesDecode() throws {
-        #expect(try JSONDecoder().decode(QuizFormat.self, from: Data(#""parcours""#.utf8)) == .match)
-        #expect(try JSONDecoder().decode(QuizFormat.self, from: Data(#""duel""#.utf8)) == .match)
+        #expect(try JSONDecoder().decode(QuizFormat.self, from: Data(#""parcours""#.utf8)) == .parcours)
+        #expect(try JSONDecoder().decode(QuizFormat.self, from: Data(#""duel""#.utf8)) == .duel)
         #expect(try JSONDecoder().decode(QuizPhase.self, from: Data(#""somethingNew""#.utf8)) == .intro)
     }
 

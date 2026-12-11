@@ -9,12 +9,16 @@ public enum AppMode: String, Codable, Sendable, CaseIterable {
 public enum QuizFormat: String, Codable, Sendable, CaseIterable {
     /// The title holder against a challenger: themes, then a shared song, then the winner's finale.
     case match
+    /// One player climbs the levels, two themes offered at each, then double or halve.
+    case parcours
+    /// Two players take turns on the same song, one more word each time, until only one is right.
+    case duel
     /// Every tablet answers the same blank in secret.
     case ensemble
     /// One player, any song, unlimited jokers, no points.
     case entrainement
 
-    /// Games saved by older versions ("parcours", "duel") read as a match.
+    /// Unknown formats from other versions read as a match.
     public init(from decoder: Decoder) throws {
         let raw = try decoder.singleValueContainer().decode(String.self)
         self = QuizFormat(rawValue: raw) ?? .match
@@ -121,6 +125,10 @@ public struct QuizSettings: Codable, Sendable, Hashable {
     public var finale = true
     /// After the fifth finale step, one more blank to double the finale amount or lose it.
     public var doubleOrNothing = true
+    /// After a parcours, its player may challenge the title holder in a duel.
+    public var championChallenge = true
+    /// Default volume of the original singers' voice while a quiz song plays before the blank, 0 to 1.
+    public var originalVoice: Double = 0.6
     /// Times a player may hear the part before the blank again, per song of the themes round.
     public var replaysPerSong = 1
     /// Most words the shared song asks, so a perfect run still ends.
@@ -160,6 +168,8 @@ public struct QuizSettings: Codable, Sendable, Hashable {
         jokers = v(.jokers, d.jokers)
         finale = v(.finale, d.finale)
         doubleOrNothing = v(.doubleOrNothing, d.doubleOrNothing)
+        championChallenge = v(.championChallenge, d.championChallenge)
+        originalVoice = min(1, max(0, v(.originalVoice, d.originalVoice)))
         replaysPerSong = v(.replaysPerSong, d.replaysPerSong)
         commonMaxWords = v(.commonMaxWords, d.commonMaxWords)
         partyRounds = v(.partyRounds, d.partyRounds)
@@ -518,6 +528,8 @@ public struct QuizState: Codable, Sendable, Hashable {
     public var doubleOffered: Bool?
     /// Cagnottes of the players before this game's finale.
     public var banks: [String: Int]?
+    /// Volume of the original singers' voice before the blank, 0 to 1, set by the players for this game.
+    public var voiceVolume: Double?
     public var practice: Bool { format == .entrainement }
 
     public init(gameID: String = UUID().uuidString, phase: QuizPhase = .intro, phaseStartedAt: Date = .now, format: QuizFormat, players: [QuizPlayer], levels: [Int]) {
@@ -550,7 +562,8 @@ public struct QuizState: Codable, Sendable, Hashable {
         switch format {
         case .match: stage == .themes ? themes.first { $0.id == chosenThemeID }?.points : nil
         case .ensemble: levels.indices.contains(round) ? levels[round] : levels.last
-        case .entrainement: nil
+        case .parcours: inFinale ? nil : (levels.indices.contains(levelIndex) ? levels[levelIndex] : nil)
+        case .entrainement, .duel: nil
         }
     }
 

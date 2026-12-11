@@ -48,9 +48,9 @@ struct QuizSetupForm: View {
 
     private var maxPlayers: Int {
         switch format {
-        case .match: 2
+        case .match, .duel: 2
         case .ensemble: 8
-        case .entrainement: 1
+        case .parcours, .entrainement: 1
         }
     }
 
@@ -66,7 +66,7 @@ struct QuizSetupForm: View {
                 .glassEffect(.regular.tint(.orange.opacity(0.15)), in: RoundedRectangle(cornerRadius: 18))
             }
             Text("Nouvelle partie").font(.title2.bold())
-            HStack(spacing: 12) {
+            LazyVGrid(columns: [GridItem(.adaptive(minimum: 200), spacing: 12)], spacing: 12) {
                 ForEach(QuizFormat.allCases, id: \.self) { f in
                     Button { withAnimation(.snappy) { format = f; trimPlayers() } } label: {
                         VStack(alignment: .leading, spacing: 8) {
@@ -84,7 +84,7 @@ struct QuizSetupForm: View {
 
             VStack(alignment: .leading, spacing: 10) {
                 HStack {
-                    Text(format == .match ? "Le tenant du titre et le challenger" : (format == .ensemble ? "Les joueurs" : "Le joueur")).font(.headline)
+                    Text(format == .match ? "Le tenant du titre et le challenger" : format == .duel ? "Les deux joueurs" : (format == .ensemble ? "Les joueurs" : "Le joueur")).font(.headline)
                     Spacer()
                     Text("\(picked.count)/\(maxPlayers)").foregroundStyle(.secondary)
                 }
@@ -128,6 +128,7 @@ struct QuizSetupForm: View {
                     ForEach([15.0, 20, 30, 45, 60], id: \.self) { Text("\(Int($0)) s").tag($0) }
                 }
                 if format == .match { Toggle("Finale pour le gagnant", isOn: $finale) }
+                if format == .parcours { Toggle("Quitte ou double à la fin", isOn: $finale) }
                 if format == .ensemble { Stepper("\(rounds) manches", value: $rounds, in: 3...20) }
                 if format == .entrainement {
                     Picker("Chanson", selection: $songID) {
@@ -151,7 +152,7 @@ struct QuizSetupForm: View {
             }
             .buttonStyle(.glassProminent)
             .controlSize(.large)
-            .disabled(picked.isEmpty || (format == .match && picked.count < 2) || starting)
+            .disabled(picked.isEmpty || ((format == .match || format == .duel) && picked.count < 2) || starting)
         }
         .onAppear(perform: preselectHolder)
     }
@@ -195,7 +196,7 @@ struct QuizSetupForm: View {
         if players.isEmpty { players = [] }
         return QuizSetup(format: format, players: players, songID: format == .entrainement ? songID : nil,
                          strictness: strictness, answerSeconds: timer > 0 ? timer : nil,
-                         finale: format == .match ? finale : nil, partyRounds: format == .ensemble ? rounds : nil)
+                         finale: format == .match || format == .parcours ? finale : nil, partyRounds: format == .ensemble ? rounds : nil)
     }
 }
 
@@ -225,6 +226,15 @@ struct QuizHostControls: View {
             }
 
             controls
+
+            HStack(spacing: 10) {
+                Image(systemName: "person.wave.2.fill").foregroundStyle(.secondary)
+                Text("Voix d'origine")
+                Slider(value: Binding(get: { q.voiceVolume ?? host.settings.quiz.originalVoice }, set: { host.quizSetVoice($0) }), in: 0...1)
+                    .frame(maxWidth: 260)
+                Text("\(Int(((q.voiceVolume ?? host.settings.quiz.originalVoice) * 100).rounded())) %").monospacedDigit().frame(width: 48, alignment: .trailing)
+                Text("coupée juste avant le blanc").font(.caption).foregroundStyle(.secondary)
+            }
 
             if q.phase == .board, !q.themes.isEmpty {
                 VStack(alignment: .leading, spacing: 8) {

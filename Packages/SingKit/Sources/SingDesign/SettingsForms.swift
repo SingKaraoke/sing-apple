@@ -171,7 +171,13 @@ public struct QuizSettingsSections: View {
             Toggle("Finale pour le gagnant du Match", isOn: $quiz.finale)
             Toggle("Quitte ou double après le dernier palier", isOn: $quiz.doubleOrNothing)
                 .disabled(!quiz.finale)
-            Picker("Niveaux de Tous ensemble", selection: $quiz.levels) {
+            Toggle("Défi du tenant du titre après un Parcours", isOn: $quiz.championChallenge)
+            VStack(alignment: .leading) {
+                Text("Voix d'origine avant le blanc : \(Int((quiz.originalVoice * 100).rounded())) %")
+                Slider(value: $quiz.originalVoice, in: 0...1, step: 0.05)
+                Text("Réglable aussi pendant la partie ; la voix disparaît juste avant les paroles manquantes.").font(.caption).foregroundStyle(.secondary)
+            }
+            Picker("Niveaux du Parcours et de Tous ensemble", selection: $quiz.levels) {
                 Text("10 à 30 (court)").tag([10, 20, 30])
                 Text("10 à 50").tag([10, 20, 30, 40, 50])
             }

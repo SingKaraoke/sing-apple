@@ -331,6 +331,8 @@ public enum ClientMessage: Sendable {
     case quizControl(QuizCommand)
     /// A tablet takes a player that has none yet.
     case quizClaim(playerID: String)
+    /// Volume of the original singers' voice for this game, 0 to 1 (faded out before every blank).
+    case quizVoice(volume: Double)
 
     public enum Quiz {
         public struct Guess: Codable, Sendable, Hashable { public var words: [String]; public var playerID: String?
@@ -345,6 +347,7 @@ public enum ClientMessage: Sendable {
         struct Theme: Codable { var themeID: String }
         struct Player: Codable { var playerID: String? }
         struct Claim: Codable { var playerID: String }
+        struct Voice: Codable { var volume: Double }
         struct Finale: Codable { var play: Bool }
         struct Control: Codable { var command: QuizCommand }
         struct Empty: Codable {}
@@ -405,6 +408,7 @@ extension ClientMessage: Codable {
         case "quizOverride": self = .quizOverride(try c.decode(Quiz.Override.self, forKey: .data))
         case "quizControl": self = .quizControl(try c.decode(Quiz.Control.self, forKey: .data).command)
         case "quizClaim": self = .quizClaim(playerID: try c.decode(Quiz.Claim.self, forKey: .data).playerID)
+        case "quizVoice": self = .quizVoice(volume: try c.decode(Quiz.Voice.self, forKey: .data).volume)
         case let other: throw DecodingError.dataCorruptedError(forKey: .type, in: c, debugDescription: "unknown type \(other)")
         }
     }
@@ -442,6 +446,7 @@ extension ClientMessage: Codable {
         case .quizOverride(let v): try c.encode("quizOverride", forKey: .type); try c.encode(v, forKey: .data)
         case .quizControl(let v): try c.encode("quizControl", forKey: .type); try c.encode(Quiz.Control(command: v), forKey: .data)
         case .quizClaim(let id): try c.encode("quizClaim", forKey: .type); try c.encode(Quiz.Claim(playerID: id), forKey: .data)
+        case .quizVoice(let v): try c.encode("quizVoice", forKey: .type); try c.encode(Quiz.Voice(volume: v), forKey: .data)
         }
     }
 }

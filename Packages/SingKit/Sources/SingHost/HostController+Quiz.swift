@@ -152,6 +152,8 @@ extension HostController {
             quizControl(c)
         case .quizClaim(let id):
             if quiz?.claim(id, padID: pad.padID) == true { scheduleBroadcast() }
+        case .quizVoice(let v):
+            quizSetVoice(v)
         default:
             break
         }
@@ -187,7 +189,10 @@ extension HostController {
         case .match:
             guard setup.players.count >= 2 else { throw ErrorBody(code: "quiz", message: "Le Match se joue à deux : le tenant du titre et un challenger.") }
             setup.players = Array(setup.players.prefix(2))
-        case .entrainement:
+        case .duel:
+            guard setup.players.count >= 2 else { throw ErrorBody(code: "quiz", message: "Un duel se joue à deux.") }
+            setup.players = Array(setup.players.prefix(2))
+        case .parcours, .entrainement:
             setup.players = Array(setup.players.prefix(1))
         case .ensemble:
             break
@@ -304,7 +309,9 @@ extension HostController {
         }
         let pool = QuizPlanner.eligible(quizPool, settings: q.settings)
         var rng = q.rng
-        let choices = QuizPlanner.matchBoard(pool, players: q.state.players, used: Set(q.usedSongIDs), rng: &rng)
+        let choices = q.format == .parcours
+            ? QuizPlanner.themes(pool, players: q.state.players, used: Set(q.usedSongIDs), rng: &rng)
+            : QuizPlanner.matchBoard(pool, players: q.state.players, used: Set(q.usedSongIDs), rng: &rng)
         q.rng = rng
         guard !choices.isEmpty else {
             quiz = q
@@ -323,6 +330,15 @@ extension HostController {
     /// A theme picked: two of its songs are offered, titles shown.
     func quizChooseTheme(_ id: String) {
         guard var q = quiz, q.chooseTheme(id) else { return }
+        if q.format == .parcours {
+            // The parcours plays one song of the theme straight away.
+            let songs = quizTwoSongs(from: quizThemeSongs[id] ?? [], q: &q)
+            quiz = q
+            scheduleBroadcast()
+            guard let song = songs.first else { quizShowBoard(); return }
+            quizRun { [weak self] in await self?.quizStartSong(song) }
+            return
+        }
         let songs = quizTwoSongs(from: quizThemeSongs[id] ?? [], q: &q)
         quiz = q
         guard !songs.isEmpty else { quizToast("Plus de chansons pour ce thème"); quizEndNow(save: true); scheduleBroadcast(); return }
@@ -385,7 +401,12 @@ extension HostController {
             // The steps must all fit in the song; the double or nothing may go without.
             return plans.count >= min(ranges.count, QuizEngine.finaleSteps.count - from) ? plans : []
         default:
-            let prefer: Bool? = q.format == .entrainement ? nil : (q.roundLevel ?? 30) < 30
+            if q.format == .duel {
+                // Each pair of turns asks the same number of words, one more after a tie.
+                let n = q.state.duelWords ?? 3
+                return QuizPlanner.blanks(in: c.lyrics, duration: duration, counts: (0..<8).map { n + $0 / 2 }, leadIn: lead)
+            }
+            let prefer: Bool? = q.format == .entrainement ? nil : (q.state.inFinale ? false : (q.roundLevel ?? 30) < 30)
             var rng = SeededRandom(seed: UInt64(c.song.id) &+ UInt64(q.state.round))
             return QuizPlanner.blank(in: c.lyrics, duration: duration, words: q.wordRange, leadIn: lead, preferRepeated: prefer, rng: &rng).map { [$0] } ?? []
         }
@@ -434,6 +455,22 @@ extension HostController {
     /// The next line of the shared song, or the next finale step, in the song already loaded.
     func quizNextBlank() async {
         guard let q = quiz else { return }
+        if q.format == .duel {
+            await quizWait(2.5, skippable: true)
+            guard !Task.isCancelled else { return }
+            quizBlankIndex += 1
+            if quizBlankIndex < quizBlanks.count, quizSongRecord != nil {
+                quiz?.setPhase(.songReveal)
+                scheduleBroadcast()
+                await quizWait(1.2)
+                await quizPlayRound()
+            } else {
+                quiz?.suddenDeath()
+                scheduleBroadcast()
+                await quizNewSong()
+            }
+            return
+        }
         let index = q.stage == .finale ? (q.state.finaleStep ?? 0) - quizBlankBase : (q.state.segment ?? quizBlankIndex + 1)
         guard quizSongRecord != nil, quizBlanks.indices.contains(index) else {
             // Out of blanks in this song: the finale goes on in another one.
@@ -464,7 +501,7 @@ extension HostController {
         quizOwnsPlayback = true
         playback.keyShift = 0
         playback.tempo = 1
-        playback.guideVocal = 0
+        playback.guideVocal = QuizEngine.voiceLevel(quizVoice, at: plan.playFrom, blankStart: plan.startTime)
         playback.normalization = settings.playback.normalizeLoudness ? await loudnessGain(record, stems: true) : 1
         quiz?.beginRound(blank: plan, lyrics: lyrics, language: quizLanguage)
         syncMicEngine()
@@ -482,6 +519,7 @@ extension HostController {
             guard let q = quiz else { return }
             if q.state.paused { continue }
             let t = lyricTime
+            quizApplyVoice(blankStart: plan.startTime)
             if !warmed, t >= plan.startTime - 8 {
                 warmed = true
                 await quizWarmListeners()
@@ -495,6 +533,27 @@ extension HostController {
         guard !Task.isCancelled else { return }
         if !warmed { await quizWarmListeners() }
         await quizStopOnBlank()
+    }
+
+    /// The original singers' level chosen for this game.
+    var quizVoice: Double { quiz?.state.voiceVolume ?? settings.quiz.originalVoice }
+
+    /// The players change how loud the original singers are; heard at once, faded before the blank.
+    public func quizSetVoice(_ v: Double) {
+        guard quiz != nil else { return }
+        quiz?.setVoice(v)
+        if quizOwnsPlayback, let q = quiz, [.songReveal, .playing, .approach].contains(q.state.phase), quizBlanks.indices.contains(quizBlankIndex) {
+            playback.guideVocal = QuizEngine.voiceLevel(quizVoice, at: lyricTime, blankStart: quizBlanks[quizBlankIndex].startTime)
+        } else if quizOwnsPlayback, quiz?.state.phase == .playOut {
+            playback.guideVocal = quizVoice
+        }
+        scheduleBroadcast()
+    }
+
+    /// Follows the song towards the blank: the voice fades out just before its first word.
+    func quizApplyVoice(blankStart: TimeInterval) {
+        let level = QuizEngine.voiceLevel(quizVoice, at: lyricTime, blankStart: blankStart)
+        if abs(level - playback.guideVocal) > 0.005 { playback.guideVocal = level }
     }
 
     func quizStopOnBlank() async {
@@ -540,12 +599,13 @@ extension HostController {
         guard quizBlanks.indices.contains(quizBlankIndex) else { return }
         let plan = quizBlanks[quizBlankIndex]
         quizMuteListeners()
-        playback.guideVocal = 0
+        playback.guideVocal = QuizEngine.voiceLevel(quizVoice, at: plan.startTime - 15, blankStart: plan.startTime)
         try? playback.play(from: max(0, plan.startTime - 15))
         quizSetClock(running: true)
         scheduleBroadcast()
         while !Task.isCancelled, playback.isPlaying, lyricTime < plan.startTime - 0.1 {
             try? await Task.sleep(for: .milliseconds(25))
+            quizApplyVoice(blankStart: plan.startTime)
         }
         await playback.haltSong(tape: settings.quiz.tapeStop, duration: 0.3)
         quizSetClock(running: false)
@@ -628,7 +688,8 @@ extension HostController {
         let seconds = settings.quiz.playOutSeconds
         quiz?.showFullLyrics(lyrics.lines.filter { $0.end > plan.playFrom - 0.5 && $0.start < plan.startTime + seconds + 4 })
         quiz?.playOut()
-        playback.guideVocal = 1
+        // The voice comes back with the answer.
+        playback.guideVocal = quizVoice
         try? playback.play(from: max(0, plan.startTime - 2))
         quizSetClock(running: true)
         scheduleBroadcast()
@@ -764,7 +825,11 @@ extension HostController {
         case .next:
             switch q.state.phase {
             case .gameOver:
-                break
+                // After a parcours, its player challenges the title holder in a duel.
+                if q.state.challengeAvailable == true, let c = q.state.champion, let p = q.state.players.first {
+                    let holder = QuizPlayer(id: c.playerID, name: c.name, colorHex: c.colorHex ?? QuizPlayer.palette[2], singerIDs: c.singerIDs)
+                    Task { try? await quizStart(QuizSetup(format: .duel, players: [holder, p]), pad: nil) }
+                }
             case .board:
                 if let t = q.state.themes.randomElement() { quizChooseTheme(t.id) }
             case .songChoice:
@@ -1008,7 +1073,7 @@ extension HostController {
     }
 
     func finishQuizGame(_ e: QuizEngine) {
-        if e.format == .match, let c = e.state.champion, c != quizChampion, e.state.stage != .themes {
+        if let c = e.state.champion, c != quizChampion, (e.format == .match && e.state.stage != .themes) || e.format == .duel {
             quizChampion = c
             if let d = try? JSONEncoder().encode(c) {
                 let json = String(decoding: d, as: UTF8.self)
