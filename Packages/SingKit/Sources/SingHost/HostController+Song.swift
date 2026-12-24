@@ -94,6 +94,7 @@ extension HostController {
 
     /// A consistent copy of the database (history, singers, ratings, settings) as one SQLite file.
     public func backupDatabase(to url: URL) throws {
+        flushSettings()
         try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
         try? FileManager.default.removeItem(at: url)
         let target = try DatabaseQueue(path: url.path)

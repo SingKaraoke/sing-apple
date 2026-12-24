@@ -98,6 +98,7 @@ actor ConnectionHub {
     func authenticate(_ id: UUID, as pad: PadIdentity) { clients[id]?.pad = pad }
     func pad(_ id: UUID) -> PadIdentity? { clients[id]?.pad }
     func close(_ id: UUID) -> PadIdentity? { clients.removeValue(forKey: id)?.pad }
+    var hasPads: Bool { clients.values.contains { $0.pad != nil } }
     var pads: [PadIdentity] { clients.values.compactMap(\.pad) }
 
     func disconnect(padID: String) {
@@ -108,7 +109,7 @@ actor ConnectionHub {
     }
 
     func send(_ message: ServerMessage, to padID: String? = nil) {
-        guard let data = try? SingProtocol.encoder().encode(message) else { return }
+        guard hasPads, let data = try? SingProtocol.encoder().encode(message) else { return }
         let text = String(decoding: data, as: UTF8.self)
         for (_, c) in clients where c.pad != nil && (padID == nil || c.pad?.padID == padID) {
             c.client.send(text)
@@ -137,6 +138,8 @@ public final class SingServer: Sendable {
     public func broadcast(_ message: ServerMessage, to padID: String? = nil) async {
         await hub.send(message, to: padID)
     }
+
+    public var hasClients: Bool { get async { await hub.hasPads } }
 
     public func connectedPads() async -> [PadIdentity] { await hub.pads }
 

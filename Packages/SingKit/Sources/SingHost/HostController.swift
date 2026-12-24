@@ -136,8 +136,8 @@ public final class HostController: HostAPI {
         didSet {
             guard settings != oldValue else { return }
             if settings.network.bonjourName != oldValue.network.bonjourName { readvertise() }
-            applySettings()
-            persistSettings()
+            applySettings(from: oldValue)
+            schedulePersistSettings()
             scheduleBroadcast()
         }
     }
@@ -311,14 +311,22 @@ public final class HostController: HostAPI {
 
     /// Opens the web remote on any phone; the iPad and Android apps read the same link to pair.
     public var joinURL: String {
-        "http://\(Self.localIPv4() ?? "localhost"):\(port)/join?code=\(guestCode)"
+        "http://\(Self.localAddress() ?? "localhost"):\(port)/join?code=\(guestCode)"
     }
 
     public var hostJoinURL: String {
-        "sing://\(Self.localIPv4() ?? "localhost"):\(port)?code=\(hostCode)&name=\(serverName.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? "")"
+        "sing://\(Self.localAddress() ?? "localhost"):\(port)?code=\(hostCode)&name=\(serverName.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? "")"
     }
 
-    static func localIPv4() -> String? {
+    private static var knownAddress: (value: String?, at: Date) = (nil, .distantPast)
+
+    /// The Mac's address, looked up at most every ten seconds: every state sent to a screen carries it.
+    static func localAddress() -> String? {
+        if Date.now.timeIntervalSince(knownAddress.at) > 10 { knownAddress = (localIPv4(), .now) }
+        return knownAddress.value
+    }
+
+    nonisolated static func localIPv4() -> String? {
         var ifaddr: UnsafeMutablePointer<ifaddrs>?
         guard getifaddrs(&ifaddr) == 0, let first = ifaddr else { return nil }
         defer { freeifaddrs(ifaddr) }
@@ -342,8 +350,13 @@ public final class HostController: HostAPI {
     public func reloadLibrary() async {
         let counts = (try? await library.playCounts()) ?? [:]
         let all = (try? await library.all()) ?? []
-        songs = all.map { $0.summary(playCount: counts[$0.id ?? 0] ?? 0, progress: preparing[$0.id ?? 0]) }
-        artworkFiles = Dictionary(uniqueKeysWithValues: all.compactMap { r in r.hasArtwork ? (r.id ?? 0, paths.artwork(r.audioHash)) : nil })
+        let progress = preparing, paths = self.paths
+        let (list, art) = await Task.detached(priority: .userInitiated) {
+            (all.map { $0.summary(playCount: counts[$0.id ?? 0] ?? 0, progress: progress[$0.id ?? 0]) },
+             Dictionary(uniqueKeysWithValues: all.compactMap { r in r.hasArtwork ? (r.id ?? 0, paths.artwork(r.audioHash)) : nil }))
+        }.value
+        if list != songs { songs = list }
+        if art != artworkFiles { artworkFiles = art }
     }
 
     public func importFiles(_ urls: [URL]) async {
@@ -379,11 +392,14 @@ public final class HostController: HostAPI {
             while !Task.isCancelled {
                 try? await Task.sleep(for: .seconds(5))
                 guard let self else { return }
-                let files = LibraryStore.audioFiles(in: [folder]).filter { !self.knownWatchFiles.contains($0.path) }
-                let settled = files.filter { url in
-                    let m = (try? url.resourceValues(forKeys: [.contentModificationDateKey]))?.contentModificationDate ?? .distantPast
-                    return Date.now.timeIntervalSince(m) > 3
-                }
+                let known = self.knownWatchFiles
+                let settled = await Task.detached(priority: .utility) {
+                    LibraryStore.audioFiles(in: [folder]).filter { url in
+                        guard !known.contains(url.path) else { return false }
+                        let m = (try? url.resourceValues(forKeys: [.contentModificationDateKey]))?.contentModificationDate ?? .distantPast
+                        return Date.now.timeIntervalSince(m) > 3
+                    }
+                }.value
                 guard !settled.isEmpty else { continue }
                 for f in settled { self.knownWatchFiles.insert(f.path) }
                 await self.importFiles(settled)
@@ -969,10 +985,12 @@ public final class HostController: HostAPI {
 
     /// Time to show lyrics at: what is heard right now, after output latency and the user's offset.
     public var lyricTime: TimeInterval {
-        playback.position - playback.outputLatency + lyricOffset
+        playback.smoothPosition - playback.outputLatency + lyricOffset
     }
 
     public var duration: TimeInterval { playback.duration }
+    /// Where the song is, without the lyric offsets.
+    public var position: TimeInterval { playback.position }
 
     func syncPosition() {
         nowPlaying.positionMs = Int(playback.position * 1000)
@@ -980,6 +998,7 @@ public final class HostController: HostAPI {
     }
 
     @ObservationIgnored var lastMicState: MicStatus.State?
+    @ObservationIgnored var lastResumeSave = Date.distantPast
 
     func tick() async {
         let status = micStatus
@@ -989,7 +1008,6 @@ public final class HostController: HostAPI {
             scheduleBroadcast()
         }
         guard nowPlaying.state == .playing else { return }
-        syncPosition()
         let idx = lyrics?.lineIndex(at: lyricTime)
         let line = idx.flatMap { lyrics?.lines[$0].text }
         let next = idx.map { $0 + 1 }.flatMap { i in (lyrics?.lines.indices.contains(i) ?? false) ? lyrics?.lines[i].text : nil }
@@ -998,12 +1016,16 @@ public final class HostController: HostAPI {
             nowPlaying.currentLine = line
             nowPlaying.nextLine = next
         }
-        await server?.broadcast(.position(.init(positionMs: nowPlaying.positionMs, at: nowPlaying.positionAt, lineIndex: idx)))
+        // Sent from here, not written to `nowPlaying`: every window showing the song would redraw each second.
+        await server?.broadcast(.position(.init(positionMs: Int(playback.position * 1000), at: .now, lineIndex: idx)))
         if let pads = await server?.connectedPads(), pads.map(\.padID) != connectedPads.map(\.padID) { connectedPads = pads }
         if preparing.isEmpty { processingStartedAt = nil }
         updateProcessingHold()
         updateKeepAwake()
-        saveResumePoint()
+        if Date.now.timeIntervalSince(lastResumeSave) >= 5 {
+            lastResumeSave = .now
+            saveResumePoint()
+        }
         if Date.now.timeIntervalSince(lastStorageCheck) > 300 {
             lastStorageCheck = .now
             dailyBackup()
@@ -1081,8 +1103,25 @@ public final class HostController: HostAPI {
     public private(set) var micStateText: String?
     @ObservationIgnored var micError: String?
 
+    @ObservationIgnored private var permissionReadAt = Date.distantPast
+
+    /// Asking macOS takes tens of milliseconds, long enough to drop a frame: it is asked aside, every few seconds.
+    private func refreshPermission() {
+        guard Date.now.timeIntervalSince(permissionReadAt) > 4 else { return }
+        permissionReadAt = .now
+        Task.detached(priority: .utility) { [weak self] in
+            let now = AVCaptureDevice.authorizationStatus(for: .audio)
+            await self?.permissionRead(now)
+        }
+    }
+
+    private func permissionRead(_ p: AVAuthorizationStatus) {
+        if p != micPermission { micPermission = p; scheduleBroadcast() }
+    }
+
     public var micStatus: MicStatus {
-        let perm = AVCaptureDevice.authorizationStatus(for: .audio)
+        refreshPermission()
+        let perm = micPermission
         if !settings.playback.micEnabled {
             return MicStatus(state: .off, message: mic.phones.hasDevices ? "The Mac's mic is off. Phones used as mics still work." : nil)
         }
@@ -1112,9 +1151,12 @@ public final class HostController: HostAPI {
         }
     }
 
-    func applySettings() {
+    func applySettings(from old: SingSettings? = nil) {
         servicesBox.value = settings.services
-        Task { await refreshTVTranslation() }
+        if old?.tv.showTranslation != settings.tv.showTranslation || old?.tv.translationLanguage != settings.tv.translationLanguage {
+            Task { await refreshTVTranslation() }
+        }
+        if let old, old.playback == settings.playback { return }
         playback.volume = settings.playback.musicVolume
         mic.gain = settings.playback.micGain
         mic.reverbMix = settings.playback.micReverb
@@ -1128,7 +1170,6 @@ public final class HostController: HostAPI {
         mic.telephone = settings.playback.telephone
         mic.robot = settings.playback.robot
         mic.echo = settings.playback.micEcho
-        mic.applyPreset()
         if server != nil { syncMicEngine() }
     }
 
@@ -1146,6 +1187,28 @@ public final class HostController: HostAPI {
         } else if mic.isRunning {
             mic.stop()
         }
+    }
+
+    @ObservationIgnored var settingsSaveTask: Task<Void, Never>?
+
+    /// Saved once the change rests, so dragging a slider does not write to the disk on every step.
+    func schedulePersistSettings() {
+        settingsSaveTask?.cancel()
+        settingsSaveTask = Task { [weak self] in
+            try? await Task.sleep(for: .milliseconds(400))
+            guard let self, !Task.isCancelled else { return }
+            self.settingsSaveTask = nil
+            self.persistSettings()
+        }
+    }
+
+    /// Writes a change still waiting to be saved: before quitting or copying the database.
+    public func flushSettings() {
+        guard settingsSaveTask != nil else { return }
+        settingsSaveTask?.cancel()
+        settingsSaveTask = nil
+        guard let data = try? SingProtocol.encoder().encode(settings) else { return }
+        try? database.writer.write { db in try SettingRecord(key: "settings", json: String(decoding: data, as: UTF8.self)).save(db) }
     }
 
     func persistSettings() {
@@ -1180,8 +1243,8 @@ public final class HostController: HostAPI {
         broadcastTask?.cancel()
         broadcastTask = Task {
             try? await Task.sleep(for: .milliseconds(60))
-            guard !Task.isCancelled else { return }
-            await server?.broadcast(.state(liveStateSnapshot))
+            guard !Task.isCancelled, let server, await server.hasClients else { return }
+            await server.broadcast(.state(liveStateSnapshot))
         }
     }
 
@@ -1230,6 +1293,11 @@ public final class HostController: HostAPI {
         let hash = Self.hashToken(token)
         guard let pad = try? await database.writer.read({ try PadRecord.filter(Column("tokenHash") == hash && Column("revoked") == false).fetchOne($0) }) else { return nil }
         return PadIdentity(padID: pad.id, name: pad.name, role: pad.role)
+    }
+
+    /// The library alone, without waiting for the online catalogs.
+    public func searchLibrary(_ q: String, limit: Int = 200) async -> [SongID] {
+        ((try? await library.search(q, limit: limit)) ?? []).compactMap(\.id)
     }
 
     public func search(_ q: String, filters: SearchFilters) async throws -> SearchResponse {
@@ -1357,8 +1425,12 @@ public final class HostController: HostAPI {
 
     func refreshTVTranslation() async {
         guard settings.tv.showTranslation, let lang = settings.tv.translationLanguage, let l = lyrics,
-              let id = nowPlaying.entry?.song.id, let s = try? await library.song(id) else { tvTranslation = nil; return }
-        tvTranslation = await translated(l, song: s, to: lang)
+              let id = nowPlaying.entry?.song.id, let s = try? await library.song(id) else {
+            if tvTranslation != nil { tvTranslation = nil }
+            return
+        }
+        let new = await translated(l, song: s, to: lang)
+        if new != tvTranslation { tvTranslation = new }
     }
 
     public func singers() async -> [Singer] { singers }

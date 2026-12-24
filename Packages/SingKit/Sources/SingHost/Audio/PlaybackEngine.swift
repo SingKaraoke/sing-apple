@@ -1,6 +1,7 @@
 #if os(macOS)
 import AVFoundation
 import Foundation
+import QuartzCore
 import SingCore
 import SingObjC
 
@@ -106,7 +107,22 @@ public final class PlaybackEngine {
 
     /// Output latency in seconds, used to delay lyrics so they match what people hear.
     public var outputLatency: TimeInterval {
-        engine.outputNode.presentationLatency
+        let now = CACurrentMediaTime()
+        if now - latencyReadAt > 1 {
+            latencyReadAt = now
+            knownLatency = engine.outputNode.presentationLatency
+        }
+        return knownLatency
+    }
+    private var knownLatency: TimeInterval = 0
+    private var latencyReadAt = -Double.infinity
+    private var steady = SteadyClock()
+
+    /// `position` moves in steps, one per audio buffer. This follows it with the Mac's own clock,
+    /// so what scrolls or fills with the song moves evenly on every frame.
+    public var smoothPosition: TimeInterval {
+        guard isPlaying else { steady.reset(); return position }
+        return steady.follow(position, rate: Double(timePitch.rate), now: CACurrentMediaTime())
     }
 
     public func load(instrumental instURL: URL, vocals vocURL: URL?) throws {
@@ -245,6 +261,25 @@ public final class PlaybackEngine {
         instrumental.stop()
         vocals.stop()
         startFrame = 0
+    }
+}
+
+/// Follows a clock that advances in uneven steps, without adding a delay: small gaps are absorbed
+/// over about half a second and a real jump is taken at once.
+struct SteadyClock {
+    private var value = 0.0
+    private var at: Double?
+
+    mutating func reset() { at = nil }
+
+    mutating func follow(_ raw: Double, rate: Double, now: Double) -> Double {
+        guard let last = at else { value = raw; at = now; return raw }
+        let dt = max(0, now - last)
+        at = now
+        value += dt * rate
+        let error = raw - value
+        if abs(error) > 0.12 || dt > 1 { value = raw } else { value += error * (1 - exp(-dt / 0.5)) }
+        return value
     }
 }
 
@@ -462,14 +497,14 @@ public final class MicEngine {
     private let distortion = AVAudioUnitDistortion()
     private let doublerUnit = AVAudioUnitDelay()
     /// 0 disables the tuner so it adds no latency.
-    public var correctionStrength: Double = 0 { didSet { tunerChanged(correctionStrength > 0 || oldValue > 0) } }
+    public var correctionStrength: Double = 0 { didSet { guard correctionStrength != oldValue else { return }; tunerChanged(correctionStrength > 0 || oldValue > 0) } }
     /// Hard, fast correction; uses the same tuner.
-    public var autoTune: Double = 0 { didSet { tunerChanged(autoTune > 0 || oldValue > 0) } }
+    public var autoTune: Double = 0 { didSet { guard autoTune != oldValue else { return }; tunerChanged(autoTune > 0 || oldValue > 0) } }
     /// Semitones up or down.
-    public var voicePitch: Double = 0 { didSet { applyTunerPitch(); tunerChanged(voicePitch != 0 || oldValue != 0) } }
-    public var doubler: Double = 0 { didSet { applyPreset() } }
-    public var telephone: Double = 0 { didSet { applyPreset() } }
-    public var robot: Double = 0 { didSet { applyPreset() } }
+    public var voicePitch: Double = 0 { didSet { guard voicePitch != oldValue else { return }; applyTunerPitch(); tunerChanged(voicePitch != 0 || oldValue != 0) } }
+    public var doubler: Double = 0 { didSet { if doubler != oldValue { applyPreset() } } }
+    public var telephone: Double = 0 { didSet { if telephone != oldValue { applyPreset() } } }
+    public var robot: Double = 0 { didSet { if robot != oldValue { applyPreset() } } }
     public var correctionCents: Float = 0 { didSet { applyTunerPitch() } }
     /// Volume of the Mac's input when its channels are not mixed separately.
     public var inputVolume: Float = 1 { didSet { if usesMacMic, inputTouched { engine.inputNode.volume = inputVolume } } }
@@ -544,8 +579,10 @@ public final class MicEngine {
     /// Temporary cut while a howl is detected.
     public var duck: Double = 1 { didSet { applyGain() } }
     public var reverbMix: Double = 0.35 { didSet { reverb.wetDryMix = Float(reverbMix * 100) } }
-    public var echo: Double = 0 { didSet { applyPreset() } }
+    public var echo: Double = 0 { didSet { if echo != oldValue { applyPreset() } } }
     public var preset: MicPreset = .hall { didSet { if preset != oldValue { applyPreset() } } }
+
+    private var loadedRoom: AVAudioUnitReverbPreset?
 
     private func applyGain() { engine.mainMixerNode.outputVolume = Float(gain * duck) }
 
@@ -562,7 +599,8 @@ public final class MicEngine {
         case .echo: room = .mediumHall; delayTime = 0.36; delayMix = 30; feedback = 40
         case .radio: room = .smallRoom; presence = 6; air = -10
         }
-        reverb.loadFactoryPreset(room)
+        // Loading a room cuts its tail: only when the room changes.
+        if room != loadedRoom { reverb.loadFactoryPreset(room); loadedRoom = room }
         reverb.wetDryMix = Float(reverbMix * 100)
         let extra = echo * 35
         delay.delayTime = delayTime > 0 ? delayTime : 0.32
