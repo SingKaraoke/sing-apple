@@ -62,6 +62,10 @@ public struct QuizEngine: Codable, Sendable {
     var securedBefore: Int?
     /// Shared song: the singer's total when their turn began, so a resumed turn starting again from the top counts once.
     var turnStartScore: [String: Int]?
+    /// The answer time left while the game is paused or the music is played again, and since when.
+    var timerLeft: TimeInterval?
+    var timerHeldAt: Date?
+    var replaying: Bool?
     public private(set) var startedAt: Date
 
     /// Match, themes round: words missing for each theme value.
@@ -73,6 +77,8 @@ public struct QuizEngine: Codable, Sendable {
     public static let doubleWords: ClosedRange<Int> = 8...12
     /// Themes round: two songs each, holder first.
     public static let themeTurns = 4
+    /// Songs a whole match plays without repeating one: four themes, then the shared song. The finale may reuse one.
+    public static let matchSongs = themeTurns + 1
 
     public init(setup: QuizSetup, settings base: QuizSettings, champion: QuizChampion? = nil, banks: [String: Int] = [:], now: Date = .now) {
         var s = base
@@ -268,6 +274,9 @@ public struct QuizEngine: Codable, Sendable {
         state.roundPoints = nil
         state.listening = [:]
         state.timerEndsAt = nil
+        timerLeft = nil
+        timerHeldAt = nil
+        replaying = nil
         state.event = nil
         state.bellRang = nil
         awarded = [:]
@@ -279,6 +288,8 @@ public struct QuizEngine: Codable, Sendable {
     /// The music has stopped on the blank.
     public mutating func stop(now: Date = .now) {
         stoppedAt = now
+        timerHeldAt = nil
+        timerLeft = nil
         setPhase(.stopped, now: now)
         if settings.answerSeconds > 0 { state.timerEndsAt = now.addingTimeInterval(settings.answerSeconds) }
     }
@@ -293,7 +304,7 @@ public struct QuizEngine: Codable, Sendable {
 
     func hinted(_ playerID: String) -> [Int: String] {
         guard let b = state.blank else { return [:] }
-        return Dictionary(b.hints.filter { $0.kind == "word" }.map { ($0.index, $0.text) }, uniquingKeysWith: { a, _ in a })
+        return Dictionary(b.seen(by: playerID).hints.filter { $0.kind == "word" }.map { ($0.index, $0.text) }, uniquingKeysWith: { a, _ in a })
     }
 
     /// The recognizer's words since listening began, filled in order into the free slots.
@@ -367,15 +378,17 @@ public struct QuizEngine: Codable, Sendable {
         if state.format != .entrainement { state.jokersLeft[playerID]?[kind] = left[kind] - 1 }
         roundJokers[playerID, default: []].append(kind)
         let name = state.player(playerID)?.name ?? ""
+        // Everyone answers the same blank in the party game: a joker only helps the one who plays it.
+        let owner = state.format == .ensemble ? playerID : nil
         switch kind {
         case .deuxMots:
-            let taken = Set(b.hints.filter { $0.kind == "word" }.map(\.index))
+            let taken = Set(hinted(playerID).keys)
             var free = (0..<b.wordCount).filter { !taken.contains($0) }
             free.shuffle(using: &rng)
             let picks = Array(free.prefix(min(2, max(0, free.count - 1)))).sorted()
             guard !picks.isEmpty else { return nil }
-            b.hints.removeAll { picks.contains($0.index) }
-            b.hints += picks.map { QuizHint(index: $0, text: Self.display(expected[$0]), kind: "word") }
+            b.hints.removeAll { picks.contains($0.index) && $0.playerID == owner }
+            b.hints += picks.map { QuizHint(index: $0, text: Self.display(expected[$0]), kind: "word", playerID: owner) }
             state.blank = b
             if var g = state.guesses[playerID] {
                 // The given words take their slots; what was heard moves to the free ones.
@@ -387,9 +400,9 @@ public struct QuizEngine: Codable, Sendable {
             state.event = QuizEvent(kind: "deuxMots", playerID: playerID, text: "\(name) : deux mots offerts", at: now)
             return .filled(picks)
         case .initiales:
-            let words = Set(b.hints.filter { $0.kind == "word" }.map(\.index))
-            for i in 0..<b.wordCount where !words.contains(i) && !b.hints.contains(where: { $0.index == i && $0.kind == "initial" }) {
-                if let first = expected[i].first(where: { $0.isLetter || $0.isNumber }) { b.hints.append(QuizHint(index: i, text: String(first).lowercased(), kind: "initial")) }
+            let words = Set(hinted(playerID).keys)
+            for i in 0..<b.wordCount where !words.contains(i) && !b.hints.contains(where: { $0.index == i && $0.kind == "initial" && $0.playerID == owner }) {
+                if let first = expected[i].first(where: { $0.isLetter || $0.isNumber }) { b.hints.append(QuizHint(index: i, text: String(first).lowercased(), kind: "initial", playerID: owner)) }
             }
             state.blank = b
             state.event = QuizEvent(kind: "initiales", playerID: playerID, text: "\(name) : les initiales", at: now)
@@ -817,7 +830,33 @@ public struct QuizEngine: Codable, Sendable {
 
     // MARK: Host controls
 
-    public mutating func pause(_ on: Bool) { state.paused = on }
+    public mutating func pause(_ on: Bool, now: Date = .now) {
+        state.paused = on
+        holdTimer(now: now)
+    }
+
+    /// The music before the blank plays again: nobody loses answer time to it.
+    public mutating func replayMusic(_ on: Bool, now: Date = .now) {
+        replaying = on ? true : nil
+        holdTimer(now: now)
+    }
+
+    /// Stops the answer clock while the game waits, and gives back the same time afterwards.
+    mutating func holdTimer(now: Date) {
+        let hold = state.paused || replaying == true
+        if hold, timerHeldAt == nil, answering {
+            timerHeldAt = now
+            timerLeft = state.timerEndsAt.map { max(0, $0.timeIntervalSince(now)) }
+            state.timerEndsAt = nil
+        } else if !hold, let since = timerHeldAt {
+            timerHeldAt = nil
+            if answering {
+                state.timerEndsAt = timerLeft.map { now.addingTimeInterval($0) }
+                stoppedAt = stoppedAt?.addingTimeInterval(now.timeIntervalSince(since))
+            }
+            timerLeft = nil
+        }
+    }
 
     /// Undoes the round's points and clears the answers so the same blank can be played again.
     public mutating func replayRound(now: Date = .now) {
@@ -827,6 +866,11 @@ public struct QuizEngine: Codable, Sendable {
         pendingLogs = []
         for id in state.currentPlayerIDs { state.guesses[id] = QuizGuess(words: Array(repeating: "", count: expected.count)) }
         setPhase(.songReveal, now: now)
+    }
+
+    /// A round is on, so it can be skipped or played again.
+    public var roundRunning: Bool {
+        [.songReveal, .playing, .approach, .stopped, .answering, .locked, .suspense, .reveal, .outcome, .playOut].contains(state.phase)
     }
 
     /// Drops the round without points, as if it never counted.
@@ -846,8 +890,9 @@ public struct QuizEngine: Codable, Sendable {
             if segment + 1 < (state.segmentWords?.count ?? 0) { state.segment = segment + 1; return .nextBlank }
             return nextLine(now: now)
         case .finale?:
-            setPhase(.songReveal, now: now)
-            return .nextBlank
+            // The same step again, but on another song: this passage is over.
+            securedBefore = nil
+            return .songChoice
         default:
             return next(now: now)
         }
@@ -888,6 +933,12 @@ public struct QuizEngine: Codable, Sendable {
         resumePhase = state.phase
         state.suspended = true
         setPhase(.suspended, now: now)
+    }
+
+    /// The shared song, when its second player is the one to sing: both must get the same song, even after a break.
+    public var sharedSong: SongID? {
+        guard state.stage == .common, let order = state.turnOrder, order.count == 2, state.currentPlayerIDs.first == order[1] else { return nil }
+        return state.song?.id
     }
 
     /// Returns where to pick up: the board for a run, a new song otherwise.

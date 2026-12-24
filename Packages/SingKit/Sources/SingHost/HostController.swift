@@ -129,6 +129,8 @@ public final class HostController: HostAPI {
     @ObservationIgnored var quizSkipWait: (() -> Void)?
     @ObservationIgnored var quizReplayPending = false
     @ObservationIgnored var quizPausedAt: Double?
+    /// Players being listened to when the game was paused.
+    @ObservationIgnored var quizPausedListening: Set<String> = []
     /// A game left when switching back to karaoke, picked up by "Reprendre la partie".
     public internal(set) var quizSuspended: QuizEngine?
     @ObservationIgnored var quizChampion: QuizChampion?

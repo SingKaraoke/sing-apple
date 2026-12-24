@@ -64,6 +64,8 @@ final class PadModel {
     }
     @ObservationIgnored let phoneMic = PhoneMicSender()
     var phoneMicOn = false
+    /// The quiz turned the mic on by itself, so it turns it off when the quiz is over.
+    @ObservationIgnored var quizTurnedMicOn = false
     /// This device's color on the TV pitch guide while several mics sing.
     var phoneMicColor: String? {
         guard phoneMicOn, let id = saved?.padID else { return nil }
@@ -283,6 +285,10 @@ final class PadModel {
             updateTurnActivity()
             refreshLyricsIfNeeded()
             restorePhoneMic()
+            if quizTurnedMicOn, s.effectiveMode != .quiz {
+                quizTurnedMicOn = false
+                if phoneMicOn { togglePhoneMic() }
+            }
         case .position(let p):
             state.nowPlaying.positionMs = p.positionMs
             state.nowPlaying.positionAt = p.at

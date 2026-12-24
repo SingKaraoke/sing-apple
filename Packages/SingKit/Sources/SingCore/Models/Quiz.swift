@@ -300,11 +300,23 @@ public struct QuizHint: Codable, Sendable, Hashable {
     public var text: String
     /// "word" (the whole right word) or "initial".
     public var kind: String
+    /// When everyone answers at once, the only player who paid for this hint; nil when it is for whoever plays.
+    public var playerID: String?
 
-    public init(index: Int, text: String, kind: String) {
+    public init(index: Int, text: String, kind: String, playerID: String? = nil) {
         self.index = index
         self.text = text
         self.kind = kind
+        self.playerID = playerID
+    }
+}
+
+extension QuizBlank {
+    /// The blank as this player sees it (nil: a shared screen), without the hints someone else paid for.
+    public func seen(by playerID: String?) -> QuizBlank {
+        var b = self
+        b.hints.removeAll { $0.playerID != nil && $0.playerID != playerID }
+        return b
     }
 }
 

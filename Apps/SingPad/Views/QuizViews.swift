@@ -443,7 +443,7 @@ struct QuizPupitre: View {
         }
         .padding(.vertical, 12)
         .task(id: q.gameID) {
-            if !model.phoneMicOn, q.player(playerID)?.micSourceID == nil, q.recognition?.typingOnly != true { model.togglePhoneMic() }
+            if !model.phoneMicOn, q.player(playerID)?.micSourceID == nil, q.recognition?.typingOnly != true { model.quizTurnedMicOn = true; model.togglePhoneMic() }
         }
     }
 
@@ -726,7 +726,7 @@ struct QuizAnswerPane: View {
     }
 
     @ViewBuilder private func slot(_ i: Int, blank: QuizBlank, words: [String], open: Bool) -> some View {
-        let hint = blank.hints.first { $0.index == i }
+        let hint = blank.seen(by: playerID).hints.first { $0.index == i }
         let word = hint?.kind == "word" ? (hint?.text ?? "") : (words.indices.contains(i) ? words[i] : "")
         let letters = blank.letterCounts.indices.contains(i) ? blank.letterCounts[i] : 4
         let flipped = q.verdicts != nil && i < q.revealedCount

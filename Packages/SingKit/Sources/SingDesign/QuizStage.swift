@@ -935,7 +935,7 @@ struct QuizBlankStage: View {
             .font(.system(size: size * 0.8, weight: .black, design: .rounded))
             .animation(.spring(response: 0.4, dampingFraction: 0.7), value: q.revealedCount)
         } else {
-            QuizSlots(blank: blank, words: nil, verdicts: nil, expected: nil, revealed: 0, locked: false, showLetters: settings.showLetterCount, size: size, scale: scale)
+            QuizSlots(blank: blank.seen(by: nil), words: nil, verdicts: nil, expected: nil, revealed: 0, locked: false, showLetters: settings.showLetterCount, size: size, scale: scale)
         }
         VStack(spacing: 18 * scale) {
             ForEach(q.players) { p in

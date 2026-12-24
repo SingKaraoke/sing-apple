@@ -204,7 +204,7 @@ extension HostController {
         if mode != .quiz { setMode(.quiz) }
         await buildQuizPool()
         let eligible = QuizPlanner.eligible(quizPool, settings: settings.quiz)
-        let needed = setup.format == .match ? 3 : setup.format == .entrainement ? 1 : 2
+        let needed = setup.format == .match ? QuizEngine.matchSongs : setup.format == .entrainement ? 1 : 2
         guard eligible.count >= needed else {
             throw ErrorBody(code: "quiz", message: "Pas assez de chansons pour La Suite ! : il en faut \(needed) au moins, prêtes (voix séparée), avec des paroles synchronisées mot à mot et de plus de 2 minutes.")
         }
@@ -236,7 +236,11 @@ extension HostController {
             guard let self else { return }
             await self.buildQuizPool()
             if self.quizGameRow == nil { self.quizGameRow = await self.quizGameRowID(q.state.gameID) }
-            await self.quizAdvance(next)
+            if next == .newSong, let id = q.sharedSong, let same = self.quizPool.first(where: { $0.song.id == id }) {
+                await self.quizStartSong(same)
+            } else {
+                await self.quizAdvance(next)
+            }
         }
     }
 
@@ -421,7 +425,11 @@ extension HostController {
         let ids = pool.map(\.song.id)
         var rng = q.rng
         let level = q.state.inFinale ? 100 : (q.roundLevel ?? 20)
-        let song = QuizPlanner.pickSong(from: ids, pool: pool, level: level, used: Set(q.usedSongIDs), rng: &rng)
+        var song = QuizPlanner.pickSong(from: ids, pool: pool, level: level, used: Set(q.usedSongIDs), rng: &rng)
+        if song == nil, q.stage == .common {
+            // A match goes to its end: with nothing new left, the shared song is one already heard, but not the last.
+            song = QuizPlanner.pickSong(from: ids.filter { $0 != q.state.song?.id }, pool: pool, level: level, used: [], rng: &rng)
+        }
         q.rng = rng
         quiz = q
         guard let song else { quizToast("Toutes les chansons ont été jouées : fin de la partie"); quizEndNow(save: true); scheduleBroadcast(); return }
@@ -602,16 +610,20 @@ extension HostController {
         guard quizBlanks.indices.contains(quizBlankIndex) else { return }
         let plan = quizBlanks[quizBlankIndex]
         quizMuteListeners()
+        quiz?.replayMusic(true)
         playback.guideVocal = QuizEngine.voiceLevel(quizVoice, at: plan.startTime - 15, blankStart: plan.startTime)
         try? playback.play(from: max(0, plan.startTime - 15))
         quizSetClock(running: true)
         scheduleBroadcast()
-        while !Task.isCancelled, playback.isPlaying, lyricTime < plan.startTime - 0.1 {
+        while !Task.isCancelled, quiz?.state.paused == true || playback.isPlaying, lyricTime < plan.startTime - 0.1 {
             try? await Task.sleep(for: .milliseconds(25))
+            if quiz?.state.paused == true { continue }
             quizApplyVoice(blankStart: plan.startTime)
         }
+        guard !Task.isCancelled else { return }
         await playback.haltSong(tape: settings.quiz.tapeStop, duration: 0.3)
         quizSetClock(running: false)
+        quiz?.replayMusic(false)
         quizListen(reset: false)
         scheduleBroadcast()
     }
@@ -798,12 +810,20 @@ extension HostController {
             q.pause(true)
             quiz = q
             if playback.isPlaying { quizPausedAt = playback.position; playback.pause() }
+            // Nobody answers during the pause, not even by accident.
+            for (id, on) in q.state.listening where on { quizPausedListening.insert(id); quizListeners[id]?.mute(); quiz?.setListening(id, false) }
             quizSetClock(running: false)
         case .resume:
             q.pause(false)
             quiz = q
             if let at = quizPausedAt { try? playback.play(from: at); quizPausedAt = nil; quizSetClock(running: true) }
+            for id in quizPausedListening where q.state.guesses[id]?.locked == false { quizListeners[id]?.resume(); quiz?.setListening(id, true) }
+            quizPausedListening = []
         case .skip:
+            // Outside a round there is nothing to drop: a title card just goes by, a choice stays with the player.
+            guard q.roundRunning else { quizSkipWait?(); return }
+            q.pause(false)
+            quizPausedAt = nil
             stopQuizListeners()
             if quizOwnsPlayback { playback.pause() }
             playback.stopQuizLoop(fade: 0.3)
