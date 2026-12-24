@@ -70,6 +70,13 @@ public final class HostController: HostAPI {
     @ObservationIgnored var lowDiskWarned = false
     @ObservationIgnored var processingStartedAt: Date?
     @ObservationIgnored var lastStorageCheck = Date.distantPast
+    /// The last moment a song or a quiz game was on.
+    @ObservationIgnored var lastActivity = Date.now
+    /// Counts song changes: loading that finishes after another song was asked for is dropped.
+    @ObservationIgnored var playGeneration = 0
+    @ObservationIgnored var pausedAt: Date?
+    /// The queue entry whose audio is loaded or being loaded, so two signals never start it twice.
+    @ObservationIgnored var startingEntry: String?
     @ObservationIgnored var songPrefs: [SongID: SongPrefs] = [:]
     @ObservationIgnored var take: RecordingTake?
     public internal(set) var tonightBoard: [RankedName] = []
@@ -276,6 +283,8 @@ public final class HostController: HostAPI {
         await restoreQueue()
         startServer()
         startWatching()
+        // The first backup and storage check wait a minute, away from the launch.
+        lastStorageCheck = .now.addingTimeInterval(-240)
         tickTask = Task { [weak self] in
             while !Task.isCancelled {
                 try? await Task.sleep(for: .seconds(1))
@@ -419,7 +428,7 @@ public final class HostController: HostAPI {
     }
 
     func separationProgress(_ id: SongID, _ p: Double, _ r: Readiness) {
-        if r == .ready || r == .failed {
+        if r == .ready || r == .failed || r == .new {
             preparing[id] = nil
         } else {
             preparing[id] = p
@@ -430,11 +439,23 @@ public final class HostController: HostAPI {
             songs[i].progress = preparing[id]
         }
         Task { await server?.broadcast(.progress(.init(songID: id, progress: p, readiness: r))) }
-        if r == .ready || r == .failed { scheduleBroadcast() }
+        if r == .ready || r == .failed || r == .new { scheduleBroadcast() }
         if r == .ready, nowPlaying.state == .preparing, nowPlaying.entry?.song.id == id {
             Task { await startPrepared() }
         }
+        if r == .failed, nowPlaying.state == .preparing, let entry = nowPlaying.entry, entry.song.id == id {
+            skipUnplayable(entry, "\(entry.song.title) could not be prepared, so it was skipped")
+        }
+    }
 
+    /// The room never waits on a song that cannot start: say so and go on.
+    func skipUnplayable(_ entry: QueueEntry, _ message: String) {
+        lastError = message
+        Task {
+            await server?.broadcast(.toast(.init(message: message)))
+            guard nowPlaying.entry?.id == entry.id, nowPlaying.state == .preparing else { return }
+            await playNext()
+        }
     }
 
     /// Everything after separation, in order: lyrics (with AI timing and singer detection), then pitch.
@@ -723,13 +744,19 @@ public final class HostController: HostAPI {
     public func playNext() async {
         // The karaoke waits while the quiz has the room.
         guard mode != .quiz else { return }
+        playGeneration += 1
+        let generation = playGeneration
+        startingEntry = nil
         discardTake()
         isReplaying = false
         finishCurrentPlay(skipped: nowPlaying.state == .playing || nowPlaying.state == .paused)
         playback.stop()
         lyrics = nil
         pitchTrack = nil
-        if queue.entries.isEmpty, nowPlaying.entry != nil { _ = await autoFillIfNeeded() }
+        if queue.entries.isEmpty, nowPlaying.entry != nil {
+            _ = await autoFillIfNeeded()
+            guard generation == playGeneration else { return }
+        }
         guard let entry = queue.popNext() else {
             nowPlaying = NowPlaying(state: .idle, guideVocal: settings.playback.defaultGuideVocal)
             persistQueue()
@@ -738,15 +765,21 @@ public final class HostController: HostAPI {
         }
         persistQueue()
         notifyUpcoming()
-        if session == nil { await startSession() }
         recap = nil
         nowPlaying = NowPlaying(entry: entry, state: .preparing, positionMs: 0, positionAt: .now, guideVocal: settings.playback.defaultGuideVocal)
         scheduleBroadcast()
-        guard let record = try? await library.song(entry.song.id) else { return }
+        if session == nil { await startSession() }
+        guard let record = try? await library.song(entry.song.id) else {
+            if generation == playGeneration { skipUnplayable(entry, "\(entry.song.title) is no longer in the library, so it was skipped") }
+            return
+        }
         async let lyr = lyricsService.resolve(record)
         let stems = await separation.isReady(record)
         let ready = record.readiness == .ready && stems
-        lyrics = await lyr.map { $0.shifted(by: Double(record.lyricOffsetMs) / 1000).romanized() }
+        let found = await lyr.map { $0.shifted(by: Double(record.lyricOffsetMs) / 1000).romanized() }
+        // Someone asked for another song meanwhile, or this one has already started.
+        guard generation == playGeneration, startingEntry != entry.id else { return }
+        lyrics = found
         nowPlaying.lyricOffsetMs = record.lyricOffsetMs
         if ready || settings.playback.playOriginalWhenNotReady || !modelAvailable {
             await startPrepared()
@@ -756,8 +789,15 @@ public final class HostController: HostAPI {
     }
 
     func startPrepared() async {
-        guard let entry = nowPlaying.entry, let record = try? await library.song(entry.song.id) else { return }
+        guard nowPlaying.state == .preparing, let entry = nowPlaying.entry, startingEntry != entry.id else { return }
+        startingEntry = entry.id
+        let generation = playGeneration
+        guard let record = try? await library.song(entry.song.id) else {
+            if generation == playGeneration { skipUnplayable(entry, "\(entry.song.title) is no longer in the library, so it was skipped") }
+            return
+        }
         let ready = await separation.isReady(record)
+        guard generation == playGeneration else { return }
         do {
             if ready {
                 try playback.load(instrumental: paths.instrumental(record.audioHash), vocals: paths.vocals(record.audioHash))
@@ -769,8 +809,15 @@ public final class HostController: HostAPI {
             await playNext()
             return
         }
-        if lyrics == nil { lyrics = await lyricsService.resolve(record)?.romanized() }
-        pitchTrack = await loadPitch(record, lyrics: lyrics)
+        if lyrics == nil {
+            let found = await lyricsService.resolve(record)?.shifted(by: Double(record.lyricOffsetMs) / 1000).romanized()
+            guard generation == playGeneration else { return }
+            lyrics = found
+            nowPlaying.lyricOffsetMs = record.lyricOffsetMs
+        }
+        let melody = await loadPitch(record, lyrics: lyrics)
+        guard generation == playGeneration else { return }
+        pitchTrack = melody
         resetLiveScore()
         tvTranslation = nil
         Task { await refreshTVTranslation() }
@@ -782,14 +829,16 @@ public final class HostController: HostAPI {
         playback.tempo = prefs.tempo
         nowPlaying.keyShift = prefs.keyShift
         nowPlaying.tempo = prefs.tempo
-        playback.normalization = settings.playback.normalizeLoudness ? await loudnessGain(record, stems: ready) : 1
+        let gain = settings.playback.normalizeLoudness ? await loudnessGain(record, stems: ready) : 1
+        guard generation == playGeneration else { return }
+        playback.normalization = gain
         if settings.playback.countdownBetweenSongs {
             nowPlaying.state = .countdown
             countdownEnd = .now.addingTimeInterval(3)
             scheduleBroadcast()
             try? await Task.sleep(for: .seconds(3))
             countdownEnd = nil
-            guard nowPlaying.entry?.id == entry.id, nowPlaying.state == .countdown else { return }
+            guard generation == playGeneration, nowPlaying.state == .countdown else { return }
         }
         do {
             let resume = resumeAt.flatMap { $0.0 == entry.song.id ? $0.1 : nil }
@@ -802,7 +851,12 @@ public final class HostController: HostAPI {
             startTake(entry)
             startMeters()
         } catch {
+            // The song goes back on top of the queue, ready to be started again once the sound is back.
             lastError = "Audio output error: \(error.localizedDescription)"
+            try? queue.add(entry, playNext: true)
+            persistQueue()
+            startingEntry = nil
+            nowPlaying = NowPlaying(state: .idle, guideVocal: settings.playback.defaultGuideVocal)
         }
         scheduleBroadcast()
     }
@@ -824,6 +878,19 @@ public final class HostController: HostAPI {
         scheduleBroadcast()
     }
 
+    /// Starts, resumes or carries on: never pauses, so two people pressing play do not cancel each other.
+    public func play() {
+        guard nowPlaying.state != .playing else { return }
+        togglePause()
+    }
+
+    /// Apps before 0.6.2 also send "pause" to resume. A second press right behind a pause is another person's, not a resume.
+    func pauseFromPad() {
+        if nowPlaying.state == .playing { pausedAt = .now }
+        else if nowPlaying.state == .paused, let at = pausedAt, Date.now.timeIntervalSince(at) < 1.5 { return }
+        togglePause()
+    }
+
     public func restart() {
         guard nowPlaying.entry != nil else { return }
         discardTake()
@@ -840,6 +907,8 @@ public final class HostController: HostAPI {
     }
 
     public func stopPlayback() {
+        playGeneration += 1
+        startingEntry = nil
         clearResumePoint()
         discardTake()
         isReplaying = false
@@ -1007,6 +1076,18 @@ public final class HostController: HostAPI {
             micStateText = status.message
             scheduleBroadcast()
         }
+        if showRunning { lastActivity = .now }
+        if let pads = await server?.connectedPads(), pads.map(\.padID) != connectedPads.map(\.padID) { connectedPads = pads }
+        if preparing.isEmpty { processingStartedAt = nil }
+        updateProcessingHold()
+        updateKeepAwake()
+        if Date.now.timeIntervalSince(lastStorageCheck) > 300 {
+            lastStorageCheck = .now
+            dailyBackup()
+            Task { await maintenanceIfDue() }
+            Task { await processUploads() }
+            Task { await enforceStorageLimits() }
+        }
         guard nowPlaying.state == .playing else { return }
         let idx = lyrics?.lineIndex(at: lyricTime)
         let line = idx.flatMap { lyrics?.lines[$0].text }
@@ -1018,20 +1099,9 @@ public final class HostController: HostAPI {
         }
         // Sent from here, not written to `nowPlaying`: every window showing the song would redraw each second.
         await server?.broadcast(.position(.init(positionMs: Int(playback.position * 1000), at: .now, lineIndex: idx)))
-        if let pads = await server?.connectedPads(), pads.map(\.padID) != connectedPads.map(\.padID) { connectedPads = pads }
-        if preparing.isEmpty { processingStartedAt = nil }
-        updateProcessingHold()
-        updateKeepAwake()
         if Date.now.timeIntervalSince(lastResumeSave) >= 5 {
             lastResumeSave = .now
             saveResumePoint()
-        }
-        if Date.now.timeIntervalSince(lastStorageCheck) > 300 {
-            lastStorageCheck = .now
-            dailyBackup()
-            Task { await maintenanceIfDue() }
-            Task { await processUploads() }
-            Task { await enforceStorageLimits() }
         }
     }
 
@@ -1430,6 +1500,7 @@ public final class HostController: HostAPI {
             return
         }
         let new = await translated(l, song: s, to: lang)
+        guard nowPlaying.entry?.song.id == id else { return }
         if new != tvTranslation { tvTranslation = new }
     }
 
@@ -1488,7 +1559,8 @@ public final class HostController: HostAPI {
         case .transport(let c):
             guard live else { throw QueueError.notAllowed }
             switch c {
-            case .play, .pause: togglePause()
+            case .play: play()
+            case .pause: pauseFromPad()
             case .skip: await playNext()
             case .restart: restart()
             case .stop: stopPlayback()

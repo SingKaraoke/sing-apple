@@ -6,6 +6,8 @@ final class SeparationGate: @unchecked Sendable {
     private let lock = NSLock()
     private var _holdBackground = false
     private var _holdAll = false
+    private var _currentUrgent = false
+    private var _urgentWaiting = false
     var holdBackground: Bool {
         get { lock.withLock { _holdBackground } }
         set { lock.withLock { _holdBackground = newValue } }
@@ -13,6 +15,31 @@ final class SeparationGate: @unchecked Sendable {
     var holdAll: Bool {
         get { lock.withLock { _holdAll } }
         set { lock.withLock { _holdAll = newValue } }
+    }
+
+    /// The song being separated is needed now; it can become so while it runs.
+    var currentUrgent: Bool {
+        get { lock.withLock { _currentUrgent } }
+        set { lock.withLock { _currentUrgent = newValue } }
+    }
+    /// A queued song waits behind a library song.
+    var urgentWaiting: Bool {
+        get { lock.withLock { _urgentWaiting } }
+        set { lock.withLock { _urgentWaiting = newValue } }
+    }
+
+    /// Asked by the running separation after each chunk: waits while it must, and returns false when it should
+    /// step aside for a queued song. A library song that is well under way finishes instead.
+    func proceed(done: Double) -> Bool {
+        while true {
+            let (all, background, urgent, waiting) = lock.withLock { (_holdAll, _holdBackground, _currentUrgent, _urgentWaiting) }
+            if !all {
+                if urgent { return true }
+                if waiting { return done > 0.6 }
+                if !background { return true }
+            }
+            Thread.sleep(forTimeInterval: 0.25)
+        }
     }
 
     /// Blocks the worker thread (never the UI) for as long as this kind of work should wait.
@@ -46,7 +73,6 @@ public actor SeparationQueue {
     let modelURL: URL
     var separator: DemucsSeparator?
     nonisolated let gate = SeparationGate()
-    var currentIsUrgent = false
     var urgent: [SongID] = []
     var background: [SongID] = []
     var running = false
@@ -86,16 +112,26 @@ public actor SeparationQueue {
 
     public var modelAvailable: Bool { FileManager.default.fileExists(atPath: modelURL.path) }
 
-    public func isReady(_ song: SongRecord) -> Bool {
+    public nonisolated func isReady(_ song: SongRecord) -> Bool {
         FileManager.default.fileExists(atPath: paths.vocals(song.audioHash).path)
             && FileManager.default.fileExists(atPath: paths.instrumental(song.audioHash).path)
     }
 
-    public func prioritize(_ id: SongID) {
-        guard id != current else { return }
+    public func prioritize(_ id: SongID) async {
+        // A song that is already prepared never waits behind the one being separated.
+        if id != current, let song = try? await library.song(id), song.readiness == .ready, isReady(song) {
+            background.removeAll { $0 == id }
+            onProgress?(id, 1, .ready)
+            return
+        }
+        guard id != current else {
+            gate.currentUrgent = true
+            return
+        }
         background.removeAll { $0 == id }
         urgent.removeAll { $0 == id }
         urgent.append(id)
+        gate.urgentWaiting = true
         onProgress?(id, 0, .queuedForProcessing)
         kick()
     }
@@ -114,10 +150,18 @@ public actor SeparationQueue {
     }
 
     private func next() -> SongID? {
-        if !urgent.isEmpty { currentIsUrgent = true; return urgent.removeFirst() }
-        if !background.isEmpty, !holdBackground { currentIsUrgent = false; return background.removeFirst() }
+        if !urgent.isEmpty {
+            let id = urgent.removeFirst()
+            gate.currentUrgent = true
+            gate.urgentWaiting = !urgent.isEmpty
+            return id
+        }
+        if !background.isEmpty, !holdBackground { gate.currentUrgent = false; return background.removeFirst() }
         return nil
     }
+
+    /// Nothing is being separated or waiting to be.
+    public var isIdle: Bool { !running && urgent.isEmpty && background.isEmpty }
 
     private func loop() async {
         while !paused, let id = next() {
@@ -128,8 +172,20 @@ public actor SeparationQueue {
         running = false
     }
 
+    /// Only one song is separated at a time, so the separator never runs twice at once.
+    private struct Work: @unchecked Sendable { let separator: DemucsSeparator }
+    private static let worker = DispatchQueue(label: "sing.separation", qos: .background)
+
+    /// Minutes of work, or of waiting while someone sings, run on their own thread: on the actor they would
+    /// hold up every question the host asks the queue, such as whether the next song is ready.
+    private func offActor(_ body: @escaping @Sendable () throws -> Void) async throws {
+        try await withCheckedThrowingContinuation { (done: CheckedContinuation<Void, Error>) in
+            Self.worker.async { done.resume(with: Result { try autoreleasepool { try body() } }) }
+        }
+    }
+
     private func process(_ id: SongID) async {
-        guard let song = try? await library.song(id) else { return }
+        guard let song = try? await library.song(id) else { onProgress?(id, 0, .failed); return }
         if isReady(song) {
             if song.readiness != .ready {
                 onProgress?(id, 0.7, .processing)
@@ -145,27 +201,35 @@ public actor SeparationQueue {
             if separator == nil { separator = try DemucsSeparator(modelURL: modelURL, computeUnits: .cpuAndNeuralEngine) }
             guard let separator else { return }
             let handler = onProgress
-            let gate = self.gate, urgentNow = currentIsUrgent
+            let gate = self.gate
             let throttle = ProgressThrottle()
-            gate.waitIfNeeded(urgent: urgentNow)
-            let audio = try StereoAudio.load(URL(fileURLWithPath: song.filePath))
-            let vocals = try separator.separateVocals(audio) { p in
-                gate.waitIfNeeded(urgent: urgentNow)
-                if throttle.shouldSend(p) { handler?(id, p * 0.7, .processing) }
-                return true
+            try await offActor { guard gate.proceed(done: 0) else { throw SeparationError.cancelled } }
+            let paths = self.paths, work = Work(separator: separator)
+            try await offActor {
+                let audio = try StereoAudio.load(URL(fileURLWithPath: song.filePath))
+                let vocals = try work.separator.separateVocals(audio) { p in
+                    guard gate.proceed(done: p) else { return false }
+                    if throttle.shouldSend(p) { handler?(id, p * 0.7, .processing) }
+                    return true
+                }
+                let instrumental = StereoAudio(
+                    left: zip(audio.left, vocals.left).map { $0 - $1 },
+                    right: zip(audio.right, vocals.right).map { $0 - $1 },
+                    sampleRate: audio.sampleRate
+                )
+                try FileManager.default.createDirectory(at: paths.songCache(song.audioHash), withIntermediateDirectories: true)
+                try vocals.write(to: paths.vocals(song.audioHash))
+                try instrumental.write(to: paths.instrumental(song.audioHash))
             }
-            let instrumental = StereoAudio(
-                left: zip(audio.left, vocals.left).map { $0 - $1 },
-                right: zip(audio.right, vocals.right).map { $0 - $1 },
-                sampleRate: audio.sampleRate
-            )
-            try FileManager.default.createDirectory(at: paths.songCache(song.audioHash), withIntermediateDirectories: true)
-            try vocals.write(to: paths.vocals(song.audioHash))
-            try instrumental.write(to: paths.instrumental(song.audioHash))
             onProgress?(id, 0.7, .processing)
             await postProcess?(id)
             try await library.update(id) { $0.readiness = .ready }
             onProgress?(id, 1, .ready)
+        } catch SeparationError.cancelled {
+            // It gave its place to a queued song and starts over right after.
+            try? await library.update(id) { $0.readiness = .new }
+            if !urgent.contains(id), !background.contains(id) { background.insert(id, at: 0) }
+            onProgress?(id, 0, .new)
         } catch {
             try? await library.update(id) { $0.readiness = .failed }
             onProgress?(id, 0, .failed)

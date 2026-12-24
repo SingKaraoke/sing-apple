@@ -59,8 +59,9 @@ extension HostController {
 
     /// Once a night at the chosen hour: process the library, check caches, clean up, vacuum and back up.
     func maintenanceIfDue() async {
-        guard let hour = settings.system.maintenanceHour, Calendar.current.component(.hour, from: .now) == hour,
-              nowPlaying.state == .idle || nowPlaying.state == .finished, session == nil else { return }
+        // A party nobody ended still counts as over once nothing has happened for an hour.
+        guard !inMaintenance, let hour = settings.system.maintenanceHour, Calendar.current.component(.hour, from: .now) == hour,
+              !showRunning, session == nil || Date.now.timeIntervalSince(lastActivity) > 3600 else { return }
         let today = Calendar.current.startOfDay(for: .now)
         if let last = UserDefaults.standard.object(forKey: "lastMaintenance") as? Date, last >= today { return }
         UserDefaults.standard.set(Date.now, forKey: "lastMaintenance")
@@ -73,8 +74,13 @@ extension HostController {
         dailyBackup()
         await enrichMetadata(limit: 200)
         let pending = songs.filter { $0.readiness != .ready && $0.readiness != .missingFile && !evicted.contains($0.id) }.map(\.id)
-        await separation.enqueueBackground(pending)
         audit("Mac", "ran the nightly upkeep")
+        guard modelAvailable, !pending.isEmpty else { return }
+        updateProcessingHold()
+        await separation.enqueueBackground(pending)
+        // The library may be prepared until this is over; six hours is the most a night can take.
+        let until = Date.now.addingTimeInterval(6 * 3600)
+        while Date.now < until, !(await separation.isIdle) { try? await Task.sleep(for: .seconds(5)) }
     }
 
     // MARK: MusicBrainz

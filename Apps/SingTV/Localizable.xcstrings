@@ -1323,6 +1323,16 @@
         }
       }
     },
+    "Everyone ready?": {
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tout le monde est prêt ?"
+          }
+        }
+      }
+    },
     "Experimental: sends your voice to the Mac over Wi-Fi.": {
       "localizations": {
         "fr": {
@@ -2161,6 +2171,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Laisser expirer"
+          }
+        }
+      }
+    },
+    "Let's go!": {
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "C'est parti !"
           }
         }
       }
@@ -5429,6 +5449,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Le nom de ce Mac"
+          }
+        }
+      }
+    },
+    "This device's mic was cut. Turn it on again to sing.": {
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Le micro de cet appareil a été coupé. Rallume-le pour chanter."
           }
         }
       }

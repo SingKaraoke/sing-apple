@@ -88,7 +88,7 @@ struct MiniPlayer: View {
             }
             Spacer()
             if model.isHost {
-                Button { model.send(.transport(.pause)) } label: {
+                Button { model.playOrPause() } label: {
                     Image(systemName: np.state == .playing ? "pause.fill" : "play.fill").contentTransition(.symbolEffect(.replace))
                 }
                 Button { model.send(.transport(.skip)) } label: { Image(systemName: "forward.fill") }.accessibilityLabel("Next song")

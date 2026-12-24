@@ -22,6 +22,9 @@ extension HostController {
                 return
             }
             mode = .quiz
+            lastActivity = .now
+            // A song still loading must not start under the quiz.
+            if nowPlaying.state != .playing { playGeneration += 1 }
             if busy { Task { await fadeOutKaraoke() } }
             playback.stopCue(fade: 0.6)
             quizSound("quiz-theme")

@@ -317,13 +317,14 @@ extension HostController {
     func updateProcessingHold() {
         let sys = settings.system
         let singing = nowPlaying.state == .playing || nowPlaying.state == .countdown
-        var hold = !inMaintenance && (!sys.processLibraryInBackground || (sys.pauseProcessingWhileSinging && singing) || thermalHold)
+        // The nightly upkeep prepares the library even when that is off during the day, but never over someone singing.
+        var hold = (!sys.processLibraryInBackground && !inMaintenance) || (sys.pauseProcessingWhileSinging && (singing || quizInProgress)) || thermalHold
         if sys.restAfterMinutes > 0 {
             if let start = processingStartedAt, Date.now.timeIntervalSince(start) > sys.restAfterMinutes * 60 {
                 restUntil = .now.addingTimeInterval(10 * 60)
                 processingStartedAt = nil
             }
-            if let r = restUntil, r > .now { hold = true } else { restUntil = nil }
+            if let r = restUntil { if r > .now { hold = true } else { restUntil = nil } }
         }
         // While someone sings, everything waits, unless the next song still needs preparing.
         let nextReady = queue.entries.first.map { e in songs.first { $0.id == e.song.id }?.readiness == .ready } ?? true

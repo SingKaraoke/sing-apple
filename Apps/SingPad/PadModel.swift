@@ -70,6 +70,30 @@ final class PadModel {
         return state.micSources?.first { $0.id == "phone-\(id)" }?.colorHex
     }
 
+    /// Says what this person sees and wants, so two people pressing together do not cancel each other.
+    func playOrPause() { send(.transport(state.nowPlaying.state == .playing ? .pause : .play)) }
+
+    @ObservationIgnored private var micCheck: Task<Void, Never>?
+
+    /// After a cut, or when Sing! restarted on the Mac, the Mac no longer knows this mic: it asks for a new key.
+    func restorePhoneMic() {
+        func known() -> Bool { state.micSources?.contains { $0.id == "phone-\(saved?.padID ?? "")" } ?? true }
+        guard phoneMicOn, !known(), micCheck == nil else { return }
+        micCheck = Task {
+            defer { micCheck = nil }
+            // The state on its way may simply be older than the mic.
+            try? await Task.sleep(for: .milliseconds(1200))
+            guard phoneMicOn, connection == .connected, !known(), let client, let host = saved?.endpoint.host else { return }
+            do {
+                try phoneMic.start(host: host, session: try await client.startPhoneMic(PhoneMicStart(singerID: currentSingerID)))
+            } catch {
+                phoneMic.stop()
+                phoneMicOn = false
+                toast = String(localized: "This device's mic was cut. Turn it on again to sing.")
+            }
+        }
+    }
+
     /// Uses this device as a wireless mic through the Mac's speakers.
     func togglePhoneMic() {
         if phoneMicOn {
@@ -258,6 +282,7 @@ final class PadModel {
             withAnimation(.spring(response: 0.5, dampingFraction: 0.85)) { state = s }
             updateTurnActivity()
             refreshLyricsIfNeeded()
+            restorePhoneMic()
         case .position(let p):
             state.nowPlaying.positionMs = p.positionMs
             state.nowPlaying.positionAt = p.at

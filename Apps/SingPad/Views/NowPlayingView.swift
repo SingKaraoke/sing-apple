@@ -135,7 +135,7 @@ struct HostControls: View {
             GlassEffectContainer(spacing: 24) {
                 HStack(spacing: 24) {
                     control("backward.end.fill", "Restart") { model.send(.transport(.restart)) }
-                    Button { model.send(.transport(.pause)) } label: {
+                    Button { model.playOrPause() } label: {
                         Image(systemName: np.state == .playing ? "pause.fill" : "play.fill")
                             .font(.system(size: 34, weight: .bold))
                             .frame(width: 84, height: 84)

@@ -209,7 +209,8 @@ public final class SingServer: Sendable {
             return
         }
         guard let pad = await hub.pad(client.id) else {
-            send(.error(ErrorBody(code: "unauthorized", message: "Authenticate first")))
+            // Not "unauthorized": the apps forget their pairing on that one, and this only means the greeting is still on its way.
+            send(.error(ErrorBody(code: "greeting", message: "Still connecting to the Mac. Try again.")))
             return
         }
         do {

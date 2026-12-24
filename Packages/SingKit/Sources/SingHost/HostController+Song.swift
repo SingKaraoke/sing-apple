@@ -127,9 +127,18 @@ extension HostController {
 
     // MARK: Keep awake
 
+    /// A song or a quiz game is on.
+    var showRunning: Bool {
+        ![.idle, .finished].contains(nowPlaying.state) || quizInProgress
+    }
+
+    var quizInProgress: Bool { quiz.map { $0.state.phase != .gameOver } ?? false }
+
     /// Holds off sleep while a party is on, so the TV and pads never lose the Mac.
     func updateKeepAwake() {
-        let want = session != nil || nowPlaying.state == .playing || !preparing.isEmpty
+        // Between two games people still talk in front of the TV.
+        let quizNight = mode == .quiz && Date.now.timeIntervalSince(lastActivity) < 30 * 60
+        let want = session != nil || showRunning || quizNight || !preparing.isEmpty
         if want, sleepAssertion == 0 {
             var id: IOPMAssertionID = 0
             if IOPMAssertionCreateWithName(kIOPMAssertionTypePreventUserIdleDisplaySleep as CFString, IOPMAssertionLevel(kIOPMAssertionLevelOn), "Sing! party in progress" as CFString, &id) == kIOReturnSuccess {

@@ -172,8 +172,16 @@ private struct QuickStart: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 20) {
             VStack(alignment: .leading, spacing: 6) {
-                Text("What shall we sing?").font(.system(size: 34, weight: .bold))
-                Text("Pick a song here, in the library or from a phone.").font(.title3).opacity(0.75)
+                if let first = host.queue.entries.first {
+                    // Songs wait but nothing plays: back from the quiz, or Sing! was reopened.
+                    Text("Everyone ready?").font(.system(size: 34, weight: .bold))
+                    Text(verbatim: [first.song.title, first.singers.map(\.name).joined(separator: " & ").nilIfEmpty].compactMap { $0 }.joined(separator: " · ")).font(.title3).opacity(0.75).lineLimit(1)
+                    Button { host.play() } label: { Label("Let's go!", systemImage: "play.fill").font(.title2.weight(.bold)).padding(.horizontal, 10).padding(.vertical, 6) }
+                        .buttonStyle(.glassProminent).controlSize(.extraLarge).padding(.top, 8)
+                } else {
+                    Text("What shall we sing?").font(.system(size: 34, weight: .bold))
+                    Text("Pick a song here, in the library or from a phone.").font(.title3).opacity(0.75)
+                }
             }
             if songs.isEmpty {
                 Button { app.pane = .library } label: { Label("Open the library", systemImage: "square.stack") }.buttonStyle(.glassProminent).controlSize(.large)

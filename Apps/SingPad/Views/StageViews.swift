@@ -71,7 +71,7 @@ struct CompactControls: View {
             GlassEffectContainer(spacing: 16) {
                 HStack(spacing: 14) {
                     round("backward.end.fill", 52, "Restart") { model.send(.transport(.restart)) }
-                    round(np.state == .playing ? "pause.fill" : "play.fill", 70, np.state == .playing ? "Pause" : "Play") { model.send(.transport(.pause)) }
+                    round(np.state == .playing ? "pause.fill" : "play.fill", 70, np.state == .playing ? "Pause" : "Play") { model.playOrPause() }
                     round("forward.end.fill", 52, "Next song") { model.send(.transport(.skip)) }
                     round("slider.vertical.3", 52, "Mixer") { mixer = true }
                 }

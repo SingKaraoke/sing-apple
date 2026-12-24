@@ -1,0 +1,141 @@
+import AVFoundation
+import Foundation
+import Testing
+@testable import SingHost
+@testable import SingCore
+
+/// A whole evening without the app, the speakers or the network: silent songs and ticks made by hand.
+@MainActor
+func makePartyHost(songs count: Int = 3) async throws -> HostController {
+    let paths = SingPaths(root: FileManager.default.temporaryDirectory.appendingPathComponent("sing-party-\(UUID().uuidString)"))
+    let host = try HostController(paths: paths, modelURL: paths.models.appendingPathComponent("none.mlmodelc"), port: 50900, advertise: false)
+    var s = host.settings
+    s.playback.micEnabled = false; s.playback.countdownBetweenSongs = false; s.playback.normalizeLoudness = false
+    s.services.lrclibEnabled = false; s.services.neteaseEnabled = false; s.services.kugouEnabled = false; s.services.qqEnabled = false
+    s.services.catalogSearchEnabled = false; s.services.aiAlignmentEnabled = false; s.system.musicBrainz = false
+    host.settings = s
+    host.antraDownloads.enabled = false
+    let dir = paths.root.appendingPathComponent("in")
+    try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+    for i in 0..<count {
+        let f = AVAudioFormat(standardFormatWithSampleRate: 44100, channels: 2)!
+        let file = try AVAudioFile(forWriting: dir.appendingPathComponent("song\(i).wav"), settings: [AVFormatIDKey: kAudioFormatLinearPCM, AVSampleRateKey: 44100, AVNumberOfChannelsKey: 2, AVLinearPCMBitDepthKey: 16])
+        let b = AVAudioPCMBuffer(pcmFormat: f, frameCapacity: 44100 * AVAudioFrameCount(20 + i))!
+        b.frameLength = b.frameCapacity
+        for c in 0..<2 { for k in 0..<Int(b.frameLength) { b.floatChannelData![c][k] = k % 1000 == i ? 0.0001 : 0 } }
+        try file.write(from: b)
+    }
+    await host.importFiles([dir])
+    host.mode = .karaoke
+    return host
+}
+
+@MainActor
+func eventually(_ seconds: Double = 5, _ condition: () -> Bool) async -> Bool {
+    let end = Date.now.addingTimeInterval(seconds)
+    while Date.now < end { if condition() { return true }; try? await Task.sleep(for: .milliseconds(20)) }
+    return condition()
+}
+
+@MainActor @Suite(.serialized)
+struct PartyFlowTests {
+    func entry(_ s: SongSummary) -> QueueEntry { QueueEntry(song: s, singers: []) }
+
+    @Test func preparingResumesAfterTheLastSong() async throws {
+        let h = try await makePartyHost()
+        h.nowPlaying = NowPlaying(entry: entry(h.songs[0]), state: .playing)
+        await h.tick()
+        #expect(h.separation.gate.holdAll)
+        h.nowPlaying = NowPlaying(state: .idle)
+        await h.tick()
+        #expect(!h.separation.gate.holdAll)
+        #expect(!h.separation.gate.holdBackground)
+    }
+
+    @Test func aFailedSongIsSkipped() async throws {
+        let h = try await makePartyHost()
+        h.queue = QueueModel(entries: [entry(h.songs[1])])
+        h.nowPlaying = NowPlaying(entry: entry(h.songs[0]), state: .preparing)
+        h.separationProgress(h.songs[0].id, 0, .failed)
+        #expect(await eventually { h.nowPlaying.entry?.song.id != h.songs[0].id && h.queue.entries.count <= 1 })
+        #expect(h.lastError != nil)
+        h.stopPlayback()
+    }
+
+    @Test func aFailedSongThatIsNotOnStageChangesNothing() async throws {
+        let h = try await makePartyHost()
+        h.nowPlaying = NowPlaying(entry: entry(h.songs[0]), state: .preparing)
+        h.separationProgress(h.songs[1].id, 0, .failed)
+        try await Task.sleep(for: .milliseconds(200))
+        #expect(h.nowPlaying.entry?.song.id == h.songs[0].id)
+    }
+
+    @Test func fastSkipsKeepOnlyTheLastSong() async throws {
+        let h = try await makePartyHost()
+        h.queue = QueueModel(entries: h.songs.map(entry))
+        async let a: Void = h.playNext()
+        async let b: Void = h.playNext()
+        _ = await (a, b)
+        // Both skips count, and the song on stage is the second one, whatever finished loading first.
+        #expect(h.queue.entries.count == 1 || h.nowPlaying.state == .idle)
+        if let on = h.nowPlaying.entry { #expect(on.song.id == h.songs[1].id) }
+        h.stopPlayback()
+    }
+
+    @Test func theScreenStaysOnForAQuizNightAndSleepsAfterTheParty() async throws {
+        let h = try await makePartyHost()
+        h.mode = .quiz
+        h.lastActivity = .now
+        await h.tick()
+        #expect(h.sleepAssertion != 0)
+        h.lastActivity = .now.addingTimeInterval(-3600)
+        await h.tick()
+        #expect(h.sleepAssertion == 0)
+        h.mode = .karaoke
+        await h.startSession()
+        await h.tick()
+        #expect(h.sleepAssertion != 0)
+        await h.endSession()
+        await h.tick()
+        #expect(h.sleepAssertion == 0)
+    }
+
+    @Test func upkeepRunsWhenNothingPlays() async throws {
+        let h = try await makePartyHost()
+        UserDefaults.standard.removeObject(forKey: "lastMaintenance")
+        defer { UserDefaults.standard.removeObject(forKey: "lastMaintenance") }
+        h.settings.system.maintenanceHour = Calendar.current.component(.hour, from: .now)
+        h.nowPlaying = NowPlaying(entry: entry(h.songs[0]), state: .playing)
+        await h.maintenanceIfDue()
+        #expect(UserDefaults.standard.object(forKey: "lastMaintenance") == nil)
+        h.nowPlaying = NowPlaying(state: .idle)
+        h.lastStorageCheck = .distantPast
+        await h.tick()
+        #expect(await eventually { UserDefaults.standard.object(forKey: "lastMaintenance") != nil })
+    }
+
+    @Test func gateLetsAQueuedSongPassALibrarySong() async throws {
+        let g = SeparationGate()
+        g.holdBackground = true
+        g.urgentWaiting = true
+        #expect(!g.proceed(done: 0.2))
+        #expect(g.proceed(done: 0.9))
+        g.currentUrgent = true
+        #expect(g.proceed(done: 0.2))
+    }
+}
+
+extension PartyFlowTests {
+    @Test func aSecondPauseRightAfterDoesNotResume() async throws {
+        let h = try await makePartyHost()
+        h.nowPlaying = NowPlaying(entry: entry(h.songs[0]), state: .playing)
+        h.pauseFromPad()
+        #expect(h.nowPlaying.state == .paused)
+        h.pauseFromPad()
+        #expect(h.nowPlaying.state == .paused)
+        h.nowPlaying.state = .playing
+        h.play()
+        #expect(h.nowPlaying.state == .playing)
+        h.stopPlayback()
+    }
+}
