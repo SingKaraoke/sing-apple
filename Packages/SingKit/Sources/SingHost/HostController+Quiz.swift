@@ -40,7 +40,9 @@ extension HostController {
     func fadeOutKaraoke() async {
         let entry = nowPlaying.entry
         await playback.fadeOutAndStop(1.5)
-        guard mode == .quiz else { return }
+        // Even when someone went straight back to karaoke: the song has faded out, so it waits on top of the queue
+        // instead of staying on stage in silence. Another song started meanwhile is left alone.
+        guard nowPlaying.entry?.id == entry?.id else { return }
         stopPlayback()
         if let entry, !queue.entries.contains(where: { $0.id == entry.id }) {
             try? queue.add(entry, playNext: true)

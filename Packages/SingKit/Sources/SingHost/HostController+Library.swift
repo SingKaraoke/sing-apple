@@ -70,6 +70,14 @@ extension HostController {
         return Set(stored.flatMap { try? JSONDecoder().decode([String].self, from: Data($0.json.utf8)) } ?? [])
     }
 
+    /// Songs added again by hand are ordinary songs once more.
+    func forgetRemovals() async {
+        let removed = await removedSongs()
+        guard !removed.isEmpty else { return }
+        let back = Set(((try? await library.all()) ?? []).map(\.audioHash)).intersection(removed)
+        if !back.isEmpty { await saveRemovedSongs(removed.subtracting(back)) }
+    }
+
     private func saveRemovedSongs(_ hashes: Set<String>) async {
         let json = String(decoding: (try? JSONEncoder().encode(hashes.sorted())) ?? Data("[]".utf8), as: UTF8.self)
         try? await database.writer.write { db in try SettingRecord(key: "removedSongs", json: json).save(db) }

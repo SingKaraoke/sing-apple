@@ -40,7 +40,7 @@ extension HostController {
     /// Finds moved music: any file in the folder with the same audio as a missing song takes its place.
     public func relink(folder: URL) async -> Int {
         let before = songs.filter { $0.readiness == .missingFile }.count
-        await importFiles([folder])
+        await importFiles([folder], automatic: true)
         await reloadLibrary()
         return max(0, before - songs.filter { $0.readiness == .missingFile }.count)
     }

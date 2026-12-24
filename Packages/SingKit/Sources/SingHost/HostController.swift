@@ -384,6 +384,7 @@ public final class HostController: HostAPI {
             Task { @MainActor in self.importProgress = (done, total) }
         }
         importProgress = nil
+        if !automatic { await forgetRemovals() }
         await reloadLibrary()
         if !result.failed.isEmpty { lastError = "Could not import: \(result.failed.joined(separator: ", "))" }
         if modelAvailable {
@@ -431,13 +432,17 @@ public final class HostController: HostAPI {
         for r in requests {
             let key = normalizeForMatch(r.track.title) + "|" + normalizeForMatch(Self.firstArtist(r.track.artist))
             guard let song = songs.first(where: { normalizeForMatch($0.title) + "|" + normalizeForMatch(Self.firstArtist($0.artist)) == key || ($0.isrc != nil && $0.isrc == r.track.isrc) }) else { continue }
+            // Taken out first, so two checks at the same time never queue it twice.
+            guard let place = requests.firstIndex(where: { $0.id == r.id }) else { continue }
+            requests.remove(at: place)
             do {
                 try await enqueue(songID: song.id, singerIDs: r.singers.map(\.id), playNext: false, by: nil)
             } catch {
-                // The singer's queue is full: the request waits for the next import or for the end of a song.
+                // The singer's queue is full: the request waits for the next import or for the next song.
+                requests.insert(r, at: min(place, requests.count))
                 continue
             }
-            dismissRequest(r.id)
+            saveRequests()
             Task { await server?.broadcast(.toast(.init(message: "\(song.title) is now in the library and queued"))) }
         }
     }

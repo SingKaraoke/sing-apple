@@ -194,6 +194,7 @@ extension PartyFlowTests {
         #expect(h.songs.count == 2)
         await h.importFiles([file])
         #expect(h.songs.count == 3)
+        #expect(await h.removedSongs().isEmpty)
     }
 
     @Test func theSoundCheckListensAndAnswers() async throws {
@@ -212,5 +213,29 @@ extension PartyFlowTests {
         #expect(h.session != nil)
         try await h.handle(.endParty, from: PadIdentity(padID: "h", name: "H", role: .host))
         #expect(h.session == nil)
+    }
+}
+
+extension PartyFlowTests {
+    @Test func aRequestIsQueuedOnceEvenWhenCheckedTwiceAtOnce() async throws {
+        let h = try await makePartyHost()
+        h.mode = .quiz
+        let wanted = h.songs[1]
+        h.addRequest(CatalogTrack(id: "x", title: wanted.title, artist: wanted.artist, album: nil, durationMs: 1000, artworkURL: nil, isrc: nil, sources: [], year: nil), singerIDs: [])
+        async let a: Void = h.fulfillRequests()
+        async let b: Void = h.fulfillRequests()
+        _ = await (a, b)
+        #expect(h.queue.entries.count == 1)
+        #expect(h.requests.isEmpty)
+    }
+
+    @Test func quizAndStraightBackLeavesTheSongWaiting() async throws {
+        let h = try await makePartyHost()
+        h.settings.quiz.switchAfterSong = false
+        let e = entry(h.songs[0])
+        h.nowPlaying = NowPlaying(entry: e, state: .preparing)
+        h.setMode(.quiz)
+        h.setMode(.karaoke)
+        #expect(await eventually { h.nowPlaying.state == .idle && h.queue.entries.map(\.id) == [e.id] })
     }
 }
