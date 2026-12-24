@@ -75,6 +75,8 @@ public final class HostController: HostAPI {
     /// Counts song changes: loading that finishes after another song was asked for is dropped.
     @ObservationIgnored var playGeneration = 0
     @ObservationIgnored var pausedAt: Date?
+    /// How many songs away each queued entry was last told it is.
+    @ObservationIgnored var toldUpcoming: [String: Int] = [:]
     /// The queue entry whose audio is loaded or being loaded, so two signals never start it twice.
     @ObservationIgnored var startingEntry: String?
     @ObservationIgnored var songPrefs: [SongID: SongPrefs] = [:]
@@ -703,8 +705,13 @@ public final class HostController: HostAPI {
         }
     }
 
+    /// Says "you're up soon" once for each place gained, not at every change of the queue.
     func notifyUpcoming() {
-        for (i, e) in queue.entries.prefix(3).enumerated() {
+        let near = queue.entries.prefix(3)
+        toldUpcoming = toldUpcoming.filter { told in near.contains { $0.id == told.key } }
+        for (i, e) in near.enumerated() {
+            if let told = toldUpcoming[e.id], told <= i + 1 { continue }
+            toldUpcoming[e.id] = i + 1
             for s in e.singers {
                 Task { await server?.broadcast(.youreUp(.init(songsAway: i + 1, entryID: e.id, singerID: s.id))) }
             }
@@ -1393,6 +1400,9 @@ public final class HostController: HostAPI {
     public func serverInfo() async -> ServerInfo {
         var info = ServerInfo(name: serverName, appVersion: Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "0.1", livePort: port + 1)
         info.time = .now
+        let apk = paths.root.appendingPathComponent("Sing.apk")
+        info.apkVersion = await Task.detached { ApkVersion.of(apk) }.value
+        info.time = .now
         return info
     }
 
@@ -1407,12 +1417,20 @@ public final class HostController: HostAPI {
             throw ErrorBody(code: "code", message: "That code is not right. Check the code on the TV or the Mac.")
         }
         pairSucceeded()
+        if let device = request.deviceID, !device.isEmpty {
+            // The same device pairing again takes the place of its earlier pairing.
+            let old = (try? await database.writer.read { try String.fetchAll($0, sql: "SELECT id FROM pad WHERE deviceId = ? AND revoked = 0", arguments: [device]) }) ?? []
+            for id in old {
+                try? await database.writer.write { db in try db.execute(sql: "UPDATE pad SET revoked = 1 WHERE id = ?", arguments: [id]) }
+                await server?.disconnect(padID: id)
+            }
+        }
         let maxPads = settings.network.maxPads
         if maxPads > 0, await activePadCount >= maxPads {
             throw ErrorBody(code: "full", message: "This Mac already has \(maxPads) devices paired. Ask the host to unpair one.")
         }
         let token = UUID().uuidString + UUID().uuidString
-        let pad = PadRecord(id: UUID().uuidString, name: request.deviceName, model: request.deviceModel, tokenHash: Self.hashToken(token), role: role, pairedAt: .now)
+        let pad = PadRecord(id: UUID().uuidString, name: request.deviceName, model: request.deviceModel, tokenHash: Self.hashToken(token), role: role, pairedAt: .now, deviceId: request.deviceID)
         try await database.writer.write { db in try pad.insert(db) }
         return PairResponse(token: token, padID: pad.id, role: role, server: await serverInfo())
     }
@@ -1629,8 +1647,8 @@ public final class HostController: HostAPI {
         case .setGuideVocal(let v):
             guard live else { throw QueueError.notAllowed }
             setGuideVocal(v)
-        case .updateSettings(let s):
-            settings = try mergeSettings(s, from: pad)
+        case .updateSettings(let s, let base):
+            settings = try mergeSettings(base.map { settings.applying(s, from: $0) } ?? s, from: pad)
         case .request(let r):
             try requireGuestPermission(pad, settings.privacy.guestsCanRequest, "The host turned off song requests from guests.")
             addRequest(r.track, singerIDs: r.singerIDs)

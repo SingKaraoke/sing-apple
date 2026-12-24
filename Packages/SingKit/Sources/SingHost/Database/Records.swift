@@ -177,6 +177,7 @@ public struct PadRecord: Codable, Sendable, FetchableRecord, PersistableRecord, 
     public var pairedAt: Date
     public var lastSeenAt: Date?
     public var revoked: Bool = false
+    public var deviceId: String?
 }
 
 public struct SettingRecord: Codable, Sendable, FetchableRecord, PersistableRecord, TableRecord {

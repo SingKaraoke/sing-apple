@@ -34,7 +34,8 @@ public protocol HostAPI: AnyObject, Sendable {
     func storageReport() async -> StorageReport
     func clearCache(_ req: ClearCacheRequest) async -> ClearCacheResult
     func revokePad(_ id: String) async
-    func applyOwnerSettings(_ s: SingSettings) async
+    func applyOwnerSettings(_ s: SingSettings, base: SingSettings?) async
+    func padLeft(_ pad: PadIdentity) async
     func setPinned(_ id: SongID, _ pinned: Bool) async
     func recordings(singerID: SingerID?) async -> [RecordingInfo]
     func recordingAudio(id: Int64) async -> Data?
@@ -323,6 +324,9 @@ public final class SingServer: Sendable {
             case ("DELETE", ["mic", "phone"]):
                 await api.stopPhoneMic(pad: pad)
                 return json(["ok": true])
+            case ("DELETE", ["pad"]):
+                await api.padLeft(pad)
+                return json(["ok": true])
             case ("GET", ["lines"]):
                 return json(await api.searchLines(req.query["q"] ?? ""))
             case ("GET", ["ask"]):
@@ -463,7 +467,8 @@ extension SingServer {
         case ("POST", ["storage", "clear"]):
             return json(await api.clearCache(try SingProtocol.decoder().decode(ClearCacheRequest.self, from: req.body)))
         case ("PUT", ["settings"]):
-            await api.applyOwnerSettings(try SingProtocol.decoder().decode(SingSettings.self, from: req.body))
+            let update = try SingProtocol.decoder().decode(OwnerSettingsUpdate.self, from: req.body)
+            await api.applyOwnerSettings(update.settings, base: update.base)
             return json(await api.liveState().settings)
         case ("DELETE", let q) where q.count == 2 && q[0] == "pads":
             await api.revokePad(q[1])

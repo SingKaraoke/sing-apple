@@ -483,6 +483,8 @@ struct OwnerAreaView: View {
     @State private var pin = ""
     @State private var error: String?
     @State private var working: SingSettings?
+    /// What the Mac was last sent, so it only applies what changes here.
+    @State private var sent: SingSettings?
     @State private var confirm: ClearCacheRequest?
     @State private var audit: [AuditEntry] = []
     @State private var models: [ModelInfo] = []
@@ -500,7 +502,7 @@ struct OwnerAreaView: View {
                 if working != nil {
                     LocksSection(locks: Binding(get: { working?.locks ?? [:] }, set: { v in
                         working?.locks = v
-                        if let w = working { Task { try? await model.client?.updateOwnerSettings(w) } }
+                        push()
                     }))
                 }
                 Section("AI models") {
@@ -521,12 +523,12 @@ struct OwnerAreaView: View {
                 if working != nil {
                     OwnerSettingsSections(settings: Binding(get: { working ?? model.state.settings }, set: { v in
                         working = v
-                        Task { try? await model.client?.updateOwnerSettings(v) }
+                        push()
                     }))
                     Section("Lyrics sources") {
                         let services = Binding(get: { working?.services ?? ServiceSettings() }, set: { v in
                             working?.services = v
-                            if let w = working { Task { try? await model.client?.updateOwnerSettings(w) } }
+                            push()
                         })
                         Toggle("Sing lyrics database", isOn: services.singAPIEnabled)
                         Toggle("NetEase (word synced)", isOn: services.neteaseEnabled)
@@ -558,6 +560,13 @@ struct OwnerAreaView: View {
         } message: { Text("Songs are processed again the next time they are queued.") }
     }
 
+    private func push() {
+        guard let w = working else { return }
+        let base = sent
+        sent = w
+        Task { try? await model.client?.updateOwnerSettings(w, base: base) }
+    }
+
     private func load() async {
         guard let client = model.client else { return }
         do {
@@ -567,6 +576,7 @@ struct OwnerAreaView: View {
             var s = model.state.settings
             if let o = overview { s.services = o.services }
             working = s
+            sent = s
             needsPIN = false
             error = nil
         } catch let e as ClientError where e.code == "owner" {

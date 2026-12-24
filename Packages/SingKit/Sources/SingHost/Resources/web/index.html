@@ -104,8 +104,10 @@ const artImg = (s, cls = "art") => s && s.hasArtwork ? `<img class="${cls}" src=
 const singer = () => state?.singers?.find(s => s.id === store.singer);
 const fmt = ms => { const s = Math.max(0, Math.round(ms / 1000)); return Math.floor(s / 60) + ":" + String(s % 60).padStart(2, "0") };
 
+function deviceID() { let id = localStorage.getItem("sing.device"); if (!id) { id = Array.from(crypto.getRandomValues(new Uint8Array(16)), b => b.toString(16).padStart(2, "0")).join(""); localStorage.setItem("sing.device", id) } return id }
+
 async function pair(code) {
-  const r = await api("/v1/pair", { method: "POST", body: JSON.stringify({ code: code.trim(), deviceName: "Web · " + (navigator.userAgent.match(/iPhone|Android|iPad|Mac/)?.[0] || "Phone"), deviceModel: "web", protocolVersion: 1 }) });
+  const r = await api("/v1/pair", { method: "POST", body: JSON.stringify({ code: code.trim(), deviceName: "Web · " + (navigator.userAgent.match(/iPhone|Android|iPad|Mac/)?.[0] || "Phone"), deviceModel: "web", protocolVersion: 1, deviceID: deviceID() }) });
   store.token = r.token; store.padID = r.padID;
   history.replaceState(null, "", "/");
   connect(); render();
@@ -257,7 +259,7 @@ function bind() {
         : `<p class="sub" style="margin:0">Nothing recorded yet. The host can turn recording on.</p>`;
     }).catch(() => { recs.innerHTML = `<p class="sub" style="margin:0">Could not load recordings.</p>` });
   }
-  const leave = $("#leave"); if (leave) leave.onclick = () => { store.token = null; ws?.close(); state = null; render() };
+  const leave = $("#leave"); if (leave) leave.onclick = () => { api("/v1/pad", { method: "DELETE", body: "{}" }).catch(() => {}); store.token = null; ws?.close(); state = null; render() };
   const favs = $("#favs");
   if (favs) favs.onclick = async () => {
     favOnly = !favOnly; favs.classList.toggle("on", favOnly);

@@ -227,7 +227,7 @@ final class PadModel {
     func pair(_ endpoint: ServerEndpoint, code: String) async throws {
         let c = SingAPIClient(endpoint: endpoint)
         let device = UIDevice.current
-        let resp = try await c.pair(code: code.trimmingCharacters(in: .whitespaces), deviceName: device.name, deviceModel: device.model)
+        let resp = try await c.pair(code: code.trimmingCharacters(in: .whitespaces), deviceName: device.name, deviceModel: device.model, deviceID: Self.deviceID)
         var ep = endpoint
         ep.name = resp.server.name
         saved = SavedServer(endpoint: ep, token: resp.token, role: resp.role, padID: resp.padID)
@@ -241,7 +241,19 @@ final class PadModel {
         }
     }
 
+    /// Kept for good on this device, whatever Mac it joins.
+    static var deviceID: String {
+        if let id = UserDefaults.standard.string(forKey: "deviceID") { return id }
+        let id = UUID().uuidString
+        UserDefaults.standard.set(id, forKey: "deviceID")
+        return id
+    }
+
     func disconnect() {
+        phoneMic.stop()
+        phoneMicOn = false
+        quizTurnedMicOn = false
+        if let client { Task { try? await client.unpairSelf() } }
         live?.stop()
         live = nil
         saved = nil
@@ -338,10 +350,11 @@ final class PadModel {
     }
 
     func updateSettings(_ change: (inout SingSettings) -> Void) {
-        var s = state.settings
+        let base = state.settings
+        var s = base
         change(&s)
         state.settings = s
-        send(.updateSettings(s))
+        send(.updateSettings(s, base: base))
     }
 
     func artwork(_ id: SongID) async -> UIImage? {

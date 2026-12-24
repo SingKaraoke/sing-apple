@@ -35,6 +35,8 @@ public struct ServerInfo: Codable, Sendable, Hashable {
     public var livePort: Int?
     /// The Mac's clock, so pads can line their displays up with it.
     public var time: Date?
+    /// The Android app this Mac offers at /sing.apk, when it has one.
+    public var apkVersion: String?
 
     public init(name: String, protocolVersion: Int = SingProtocol.version, minimumProtocolVersion: Int = SingProtocol.minimumSupportedVersion, appVersion: String, livePort: Int? = nil) {
         self.name = name
@@ -50,8 +52,11 @@ public struct PairRequest: Codable, Sendable {
     public var deviceName: String
     public var deviceModel: String
     public var protocolVersion: Int
+    /// The same for every pairing of one device, so pairing again replaces the earlier one.
+    public var deviceID: String?
 
-    public init(code: String, deviceName: String, deviceModel: String, protocolVersion: Int = SingProtocol.version) {
+    public init(code: String, deviceName: String, deviceModel: String, protocolVersion: Int = SingProtocol.version, deviceID: String? = nil) {
+        self.deviceID = deviceID
         self.code = code
         self.deviceName = deviceName
         self.deviceModel = deviceModel
@@ -303,7 +308,8 @@ public enum ClientMessage: Sendable {
     case transport(TransportCommand)
     case seek(positionMs: Int)
     case setGuideVocal(Double)
-    case updateSettings(SingSettings)
+    /// `base`: the settings this device saw before its change, so the Mac only applies the difference.
+    case updateSettings(SingSettings, base: SingSettings? = nil)
     case request(Request)
     case dismissRequest(id: String)
     case setKey(Int)
@@ -373,7 +379,7 @@ public enum ClientMessage: Sendable {
 }
 
 extension ClientMessage: Codable {
-    private enum Keys: String, CodingKey { case type, data }
+    private enum Keys: String, CodingKey { case type, data, base }
 
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: Keys.self)
@@ -385,7 +391,7 @@ extension ClientMessage: Codable {
         case "transport": self = .transport(try c.decode(Command.self, forKey: .data).command)
         case "seek": self = .seek(positionMs: try c.decode(Seek.self, forKey: .data).positionMs)
         case "setGuideVocal": self = .setGuideVocal(try c.decode(Value.self, forKey: .data).value)
-        case "updateSettings": self = .updateSettings(try c.decode(SingSettings.self, forKey: .data))
+        case "updateSettings": self = .updateSettings(try c.decode(SingSettings.self, forKey: .data), base: try? c.decodeIfPresent(SingSettings.self, forKey: .base))
         case "request": self = .request(try c.decode(Request.self, forKey: .data))
         case "dismissRequest": self = .dismissRequest(id: try c.decode(EntryRef.self, forKey: .data).entryID)
         case "setKey": self = .setKey(try c.decode(Semitones.self, forKey: .data).semitones)
@@ -423,7 +429,7 @@ extension ClientMessage: Codable {
         case .transport(let v): try c.encode("transport", forKey: .type); try c.encode(Command(command: v), forKey: .data)
         case .seek(let v): try c.encode("seek", forKey: .type); try c.encode(Seek(positionMs: v), forKey: .data)
         case .setGuideVocal(let v): try c.encode("setGuideVocal", forKey: .type); try c.encode(Value(value: v), forKey: .data)
-        case .updateSettings(let v): try c.encode("updateSettings", forKey: .type); try c.encode(v, forKey: .data)
+        case .updateSettings(let v, let base): try c.encode("updateSettings", forKey: .type); try c.encode(v, forKey: .data); try c.encodeIfPresent(base, forKey: .base)
         case .request(let v): try c.encode("request", forKey: .type); try c.encode(v, forKey: .data)
         case .dismissRequest(let id): try c.encode("dismissRequest", forKey: .type); try c.encode(EntryRef(entryID: id), forKey: .data)
         case .setKey(let v): try c.encode("setKey", forKey: .type); try c.encode(Semitones(semitones: v), forKey: .data)

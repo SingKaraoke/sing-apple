@@ -212,6 +212,9 @@ public final class SingDatabase: Sendable {
             // Each singer's own result in a duet or a battle; empty when the song only has one shared score.
             try db.alter(table: "playSinger") { t in t.add(column: "score", .double) }
         }
+        m.registerMigration("v6-pad-device") { db in
+            try db.alter(table: "pad") { t in t.add(column: "deviceId", .text) }
+        }
         return m
     }
 }

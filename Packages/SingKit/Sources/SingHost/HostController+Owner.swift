@@ -93,6 +93,17 @@ extension HostController {
         if let pads = await server?.connectedPads(), pads.map(\.padID) != connectedPads.map(\.padID) { connectedPads = pads }
     }
 
+    /// Someone disconnected their own device: it leaves the list of paired devices.
+    public func padLeft(_ pad: PadIdentity) async {
+        audit(pad.name, "left")
+        mic.phones.revoke(pad.padID)
+        syncMicEngine()
+        try? await database.writer.write { db in try db.execute(sql: "UPDATE pad SET revoked = 1 WHERE id = ?", arguments: [pad.padID]) }
+        await server?.disconnect(padID: pad.padID)
+        if let pads = await server?.connectedPads(), pads.map(\.padID) != connectedPads.map(\.padID) { connectedPads = pads }
+        scheduleBroadcast()
+    }
+
     public func setPadRole(_ id: String, role: PadRole) async {
         try? await database.writer.write { db in try db.execute(sql: "UPDATE pad SET role = ? WHERE id = ?", arguments: [role.rawValue, id]) }
         await server?.disconnect(padID: id)
@@ -351,7 +362,8 @@ extension HostController {
     }
 
     /// Settings only the owner may change: services, storage, system and network.
-    public func applyOwnerSettings(_ s: SingSettings) {
+    public func applyOwnerSettings(_ incoming: SingSettings, base: SingSettings? = nil) {
+        let s = base.map { settings.applying(incoming, from: $0) } ?? incoming
         audit("Owner", "changed owner settings")
         var next = settings
         next.locks = s.locks

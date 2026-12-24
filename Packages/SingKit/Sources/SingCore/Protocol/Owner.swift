@@ -192,3 +192,26 @@ public struct RecordingInfo: Codable, Sendable, Hashable, Identifiable {
         self.shareToken = shareToken
     }
 }
+
+/// The owner's settings, written flat like before, with the ones this device started from beside them.
+public struct OwnerSettingsUpdate: Codable, Sendable {
+    public var settings: SingSettings
+    public var base: SingSettings?
+    private enum Keys: String, CodingKey { case base }
+
+    public init(settings: SingSettings, base: SingSettings?) {
+        self.settings = settings
+        self.base = base
+    }
+
+    public init(from decoder: Decoder) throws {
+        settings = try SingSettings(from: decoder)
+        base = try? decoder.container(keyedBy: Keys.self).decodeIfPresent(SingSettings.self, forKey: .base)
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        try settings.encode(to: encoder)
+        var c = encoder.container(keyedBy: Keys.self)
+        try c.encodeIfPresent(base, forKey: .base)
+    }
+}

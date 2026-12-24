@@ -58,8 +58,8 @@ public struct SingAPIClient: Sendable {
 
     public func info() async throws -> ServerInfo { try await get("v1/info") }
 
-    public func pair(code: String, deviceName: String, deviceModel: String) async throws -> PairResponse {
-        try await send("v1/pair", method: "POST", body: PairRequest(code: code, deviceName: deviceName, deviceModel: deviceModel))
+    public func pair(code: String, deviceName: String, deviceModel: String, deviceID: String? = nil) async throws -> PairResponse {
+        try await send("v1/pair", method: "POST", body: PairRequest(code: code, deviceName: deviceName, deviceModel: deviceModel, deviceID: deviceID))
     }
 
     public func state() async throws -> LiveState { try await get("v1/state") }
@@ -103,7 +103,11 @@ public struct SingAPIClient: Sendable {
     public func storage() async throws -> StorageReport { try await get("v1/owner/storage") }
     public func clearCache(_ req: ClearCacheRequest) async throws -> ClearCacheResult { try await send("v1/owner/storage/clear", method: "POST", body: req) }
     @discardableResult
-    public func updateOwnerSettings(_ s: SingSettings) async throws -> SingSettings { try await send("v1/owner/settings", method: "PUT", body: s) }
+    public func updateOwnerSettings(_ s: SingSettings, base: SingSettings? = nil) async throws -> SingSettings {
+        try await send("v1/owner/settings", method: "PUT", body: OwnerSettingsUpdate(settings: s, base: base))
+    }
+    /// This device leaves: its own pairing ends on the Mac.
+    public func unpairSelf() async throws { let _: [String: Bool] = try await send("v1/pad", method: "DELETE", body: [String: String]()) }
     public func unpair(padID: String) async throws {
         let _: [String: Bool] = try await send("v1/owner/pads/\(padID)", method: "DELETE", body: [String: String]())
     }
