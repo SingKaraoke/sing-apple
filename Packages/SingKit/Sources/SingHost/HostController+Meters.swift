@@ -53,8 +53,13 @@ extension HostController {
     /// Where this device's voice loses time on its way to the room; with `test`, beeps measure the speakers too.
     public func phoneMicLatency(pad: PadIdentity, test: Bool) async -> PhoneMicLatency {
         let d = mic.phones.device(pad.padID)
-        var loop: Double?
-        if test, d != nil { loop = await mic.phones.runBeepTest(padID: pad.padID) }
+        var loop = d?.loopMs
+        var heard: Bool?
+        if test, let d {
+            let measured = await mic.phones.runBeepTest(padID: pad.padID)
+            heard = measured != nil
+            if let measured { d.loopMs = measured; loop = measured }
+        }
         let capture = d?.captureMs
         let network = d?.networkMs
         let buffer = (d?.ring.averageQueued ?? 0) / PhoneMicReceiver.sampleRate * 1000
@@ -64,7 +69,7 @@ extension HostController {
         if let loop { speakers = max(0, loop - (capture ?? 0) - (network ?? 0) - macMs) }
         let total = loop.map { $0 + buffer } ?? ((capture ?? 0) + (network ?? 0) + buffer + macMs)
         return PhoneMicLatency(captureMs: capture, networkMs: network, bufferMs: buffer, macMs: macMs, speakersMs: speakers,
-                               totalMs: total, outputName: out?.name, outputKind: out?.kind, beepHeard: test ? loop != nil : nil)
+                               totalMs: total, outputName: out?.name, outputKind: out?.kind, beepHeard: heard)
     }
 
     var phonePitch: Float? { mic.phones.midi }

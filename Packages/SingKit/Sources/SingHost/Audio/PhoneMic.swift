@@ -24,6 +24,8 @@ final class PhoneMicReceiver: @unchecked Sendable {
         /// From the device's mic to the packet leaving it, as the device reports it.
         var captureMs: Double?
         var roundTrips: [Double] = []
+        /// The last beep test's loop, kept so later readings still show the speakers' share.
+        var loopMs: Double?
         var networkMs: Double? { roundTrips.isEmpty ? nil : roundTrips.sorted()[roundTrips.count / 2] / 2 }
         init(padID: String, name: String) { self.padID = padID; self.name = name }
     }
