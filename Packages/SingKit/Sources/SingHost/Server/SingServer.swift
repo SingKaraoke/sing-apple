@@ -75,6 +75,7 @@ public protocol HostAPI: AnyObject, Sendable {
     func searchLines(_ q: String) async -> SearchResponse
     func startPhoneMic(pad: PadIdentity, start: PhoneMicStart) async throws -> PhoneMicSession
     func stopPhoneMic(pad: PadIdentity) async
+    func phoneMicLatency(pad: PadIdentity, test: Bool) async -> PhoneMicLatency
     func quizStats() async -> QuizStats
 }
 
@@ -314,6 +315,10 @@ public final class SingServer: Sendable {
             case ("POST", ["mic", "phone"]):
                 let start = (try? SingProtocol.decoder().decode(PhoneMicStart.self, from: req.body)) ?? PhoneMicStart()
                 return json(try await api.startPhoneMic(pad: pad, start: start))
+            case ("GET", ["mic", "phone", "latency"]):
+                return json(await api.phoneMicLatency(pad: pad, test: false))
+            case ("POST", ["mic", "phone", "latency"]):
+                return json(await api.phoneMicLatency(pad: pad, test: true))
             case ("DELETE", ["mic", "phone"]):
                 await api.stopPhoneMic(pad: pad)
                 return json(["ok": true])

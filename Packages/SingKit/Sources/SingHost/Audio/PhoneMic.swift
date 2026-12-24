@@ -20,6 +20,11 @@ final class PhoneMicReceiver: @unchecked Sendable {
         var lastPacket = Date.distantPast
         var singerID: SingerID?
         var voice: String?
+        var connection: NWConnection?
+        /// From the device's mic to the packet leaving it, as the device reports it.
+        var captureMs: Double?
+        var roundTrips: [Double] = []
+        var networkMs: Double? { roundTrips.isEmpty ? nil : roundTrips.sorted()[roundTrips.count / 2] / 2 }
         init(padID: String, name: String) { self.padID = padID; self.name = name }
     }
 
@@ -32,6 +37,11 @@ final class PhoneMicReceiver: @unchecked Sendable {
     private(set) var port: UInt16 = 0
     /// The voices before any effect, for the quiz's speech recognition.
     let dry = DryTaps()
+    private var pinger: DispatchSourceTimer?
+    private var beep: BeepTest?
+
+    static let pingSeq: UInt32 = 0xFFFF_FFFF
+    static let reportSeq: UInt32 = 0xFFFF_FFFE
 
     func start(port: UInt16) throws {
         guard listener == nil else { return }
@@ -43,11 +53,42 @@ final class PhoneMicReceiver: @unchecked Sendable {
         l.start(queue: .global(qos: .userInteractive))
         listener = l
         self.port = port
+        let t = DispatchSource.makeTimerSource(queue: .global(qos: .utility))
+        t.schedule(deadline: .now() + 1, repeating: 1)
+        t.setEventHandler { [weak self] in self?.ping() }
+        t.resume()
+        pinger = t
     }
 
     func stop() {
         listener?.cancel()
         listener = nil
+        pinger?.cancel()
+        pinger = nil
+    }
+
+    /// Devices that echo it give their Wi-Fi round trip; older apps ignore it.
+    private func ping() {
+        let since = Date.now.addingTimeInterval(-2)
+        let list = lock.withLock { keys.filter { $0.value.lastPacket > since } }
+        for (key, d) in list {
+            guard let c = d.connection else { continue }
+            var packet = key
+            withUnsafeBytes(of: Self.pingSeq.bigEndian) { packet.append(contentsOf: $0) }
+            withUnsafeBytes(of: DispatchTime.now().uptimeNanoseconds.bigEndian) { packet.append(contentsOf: $0) }
+            c.send(content: packet, completion: .idempotent)
+        }
+    }
+
+    func device(_ padID: String) -> Device? { lock.withLock { keys.values.first { $0.padID == padID } } }
+
+    /// Plays a few beeps through the mic chain and listens for them in this device's stream.
+    func runBeepTest(padID: String) async -> Double? {
+        let test = BeepTest(padID: padID)
+        lock.withLock { beep = test }
+        try? await Task.sleep(for: .seconds(BeepTest.duration))
+        lock.withLock { beep = nil }
+        return test.loopMs()
     }
 
     /// A new key for one device; it stops working when the device asks again or the Mac restarts.
@@ -94,19 +135,34 @@ final class PhoneMicReceiver: @unchecked Sendable {
             guard k > 0 else { continue }
             for i in 0..<n { out[i] += scratch[i] * k }
         }
+        if let b = lock.withLock({ beep }) { b.render(into: out, count: n) }
     }
 
     private func receive(_ c: NWConnection) {
         c.receiveMessage { [weak self] data, _, _, error in
             guard let self else { return }
-            if let data, data.count > 12 { self.handle(data) }
+            if let data, data.count > 12 { self.handle(data, from: c) }
             if error == nil { self.receive(c) }
         }
     }
 
-    private func handle(_ packet: Data) {
+    private func handle(_ packet: Data, from c: NWConnection) {
         let key = Data(packet.prefix(8))
         guard let device = lock.withLock({ keys[key] }) else { return }
+        device.connection = c
+        let bytes = [UInt8](packet.dropFirst(8).prefix(12))
+        let seq = bytes.prefix(4).reduce(UInt32(0)) { $0 << 8 | UInt32($1) }
+        if seq == Self.pingSeq, bytes.count >= 12 {
+            let sent = bytes.dropFirst(4).reduce(UInt64(0)) { $0 << 8 | UInt64($1) }
+            let rtt = Double(DispatchTime.now().uptimeNanoseconds &- sent) / 1_000_000
+            if rtt >= 0, rtt < 2000 { device.roundTrips = (device.roundTrips + [rtt]).suffix(15) }
+            return
+        }
+        if seq == Self.reportSeq, bytes.count >= 8 {
+            let micros = bytes.dropFirst(4).prefix(4).reduce(UInt32(0)) { $0 << 8 | UInt32($1) }
+            device.captureMs = Double(micros) / 1000
+            return
+        }
         device.lastPacket = .now
         let pcm = packet.dropFirst(12)
         let count = pcm.count / 2
@@ -123,6 +179,7 @@ final class PhoneMicReceiver: @unchecked Sendable {
             if dry.active { dry.feed("phone-\(device.padID)", $0.baseAddress!, count, Self.sampleRate) }
         }
         device.ring.write(floats)
+        if let b = lock.withLock({ beep }), b.padID == device.padID { b.heard(floats) }
     }
 }
 #endif

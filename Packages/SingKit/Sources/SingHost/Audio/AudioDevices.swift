@@ -12,6 +12,17 @@ public struct AudioDevice: Identifiable, Hashable, Sendable {
     public var transport: UInt32
 
     public var isHDMI: Bool { transport == kAudioDeviceTransportTypeHDMI || transport == kAudioDeviceTransportTypeDisplayPort }
+
+    public var kind: String {
+        switch transport {
+        case kAudioDeviceTransportTypeHDMI, kAudioDeviceTransportTypeDisplayPort: "hdmi"
+        case kAudioDeviceTransportTypeBluetooth, kAudioDeviceTransportTypeBluetoothLE: "bluetooth"
+        case kAudioDeviceTransportTypeAirPlay: "airplay"
+        case kAudioDeviceTransportTypeUSB: "usb"
+        case kAudioDeviceTransportTypeBuiltIn: "builtin"
+        default: "other"
+        }
+    }
 }
 
 public enum AudioDevices {

@@ -26,6 +26,8 @@ final class PhoneMicSender: @unchecked Sendable {
         let c = NWConnection(host: NWEndpoint.Host(host), port: NWEndpoint.Port(rawValue: UInt16(session.port))!, using: .udp)
         c.start(queue: .global(qos: .userInteractive))
         connection = c
+        echo(c)
+        captureMicros = UInt32(max(0, (av.inputLatency + av.ioBufferDuration) * 1_000_000))
         let input = engine.inputNode
         let format = input.outputFormat(forBus: 0)
         converter = AVAudioConverter(from: format, to: target)
@@ -41,6 +43,18 @@ final class PhoneMicSender: @unchecked Sendable {
         connection?.cancel()
         connection = nil
         running = false
+    }
+
+    private var captureMicros: UInt32 = 0
+
+    /// Sends the Mac's pings straight back so it can time the Wi-Fi.
+    private func echo(_ c: NWConnection) {
+        c.receiveMessage { [weak self] data, _, _, error in
+            if let data, data.count >= 20, data.dropFirst(8).prefix(4).allSatisfy({ $0 == 0xFF }) {
+                c.send(content: data, completion: .idempotent)
+            }
+            if error == nil, self?.connection === c { self?.echo(c) }
+        }
     }
 
     static func tap(_ s: PhoneMicSender) -> AVAudioNodeTapBlock {
@@ -73,6 +87,13 @@ final class PhoneMicSender: @unchecked Sendable {
             pending.removeFirst(240)
             seq &+= 1
             connection?.send(content: packet, completion: .idempotent)
+            if seq % 200 == 0 {
+                var report = key
+                var r = UInt32(0xFFFF_FFFE).bigEndian, m = captureMicros.bigEndian
+                report.append(Data(bytes: &r, count: 4))
+                report.append(Data(bytes: &m, count: 4))
+                connection?.send(content: report, completion: .idempotent)
+            }
         }
     }
 }

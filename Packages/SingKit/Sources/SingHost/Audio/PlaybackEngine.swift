@@ -656,6 +656,7 @@ public final class MicEngine {
         doublerUnit.feedback = 0
         doublerUnit.lowPassCutoff = 9000
         setUpRobot()
+        AudioUnitSetParameter(limiter.audioUnit, kLimiterParam_AttackTime, kAudioUnitScope_Global, 0, 0.002, 0)
         applyPreset()
     }
 
@@ -799,6 +800,20 @@ public final class MicEngine {
         inputTouched = false
     }
 
+    /// What the chain adds after a voice is mixed in: effects plus the output as macOS reports it.
+    var chainLatency: TimeInterval {
+        guard isRunning else { return 0 }
+        var nodes: [AVAudioNode] = [inputMixer, eq, distortion, doublerUnit, delay, reverb, limiter]
+        if tunerOn { nodes.append(tuner) }
+        return nodes.reduce(0) { $0 + max(0, $1.latency) } + max(0, engine.outputNode.presentationLatency)
+    }
+
+    var outputDevice: AudioDevice? {
+        let all = AudioDevices.all()
+        if let uid = outputUID, let d = all.first(where: { $0.uid == uid }) { return d }
+        return AudioDevices.defaultDevice(input: false).flatMap { id in all.first { $0.id == id } }
+    }
+
     /// 128 frames (under 3 ms at 48 kHz) instead of the default 512, so the voice leaves the speakers sooner.
     private func shrinkIOBuffer() {
         if let unit = engine.outputNode.audioUnit { AudioDevices.setBufferSize(unit: unit, frames: 128) }
@@ -934,6 +949,10 @@ final class MonoRing: @unchecked Sendable {
     private let window: Int
     private var lowWater = Int.max
     private var sinceCheck = 0
+    private var fill: Double = 0
+
+    /// Samples waiting on average, which is how late the ring keeps the audio.
+    var averageQueued: Double { lock.withLock { fill } }
 
     /// Keeps about `cushion` samples queued and drops the oldest audio once more than `ceiling` pile up.
     init(cushion: Int = 1536, ceiling: Int = 4608, window: Int = 0) {
@@ -959,6 +978,7 @@ final class MonoRing: @unchecked Sendable {
             for i in n..<count { out[i] = 0 }
             readPos = (readPos + n) % buf.count
             available -= n
+            fill += (Double(available) - fill) * 0.02
             guard window > 0 else { return }
             lowWater = min(lowWater, available)
             sinceCheck += count

@@ -50,6 +50,22 @@ extension HostController {
         scheduleBroadcast()
     }
 
+    /// Where this device's voice loses time on its way to the room; with `test`, beeps measure the speakers too.
+    public func phoneMicLatency(pad: PadIdentity, test: Bool) async -> PhoneMicLatency {
+        let d = mic.phones.device(pad.padID)
+        let loop = test && d != nil ? await mic.phones.runBeepTest(padID: pad.padID) : nil
+        let capture = d?.captureMs
+        let network = d?.networkMs
+        let buffer = (d?.ring.averageQueued ?? 0) / PhoneMicReceiver.sampleRate * 1000
+        let macMs = mic.chainLatency * 1000
+        let out = mic.outputDevice
+        var speakers: Double?
+        if let loop { speakers = max(0, loop - (capture ?? 0) - (network ?? 0) - macMs) }
+        let total = loop.map { $0 + buffer } ?? ((capture ?? 0) + (network ?? 0) + buffer + macMs)
+        return PhoneMicLatency(captureMs: capture, networkMs: network, bufferMs: buffer, macMs: macMs, speakersMs: speakers,
+                               totalMs: total, outputName: out?.name, outputKind: out?.kind, beepHeard: test ? loop != nil : nil)
+    }
+
     var phonePitch: Float? { mic.phones.midi }
 
     public var micLevels: [Float] { mic.isRunning ? mic.channelLevels + (mic.phones.activeDevices.isEmpty ? [] : [mic.phones.level]) : [] }
