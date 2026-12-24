@@ -6,64 +6,35 @@ import UniformTypeIdentifiers
 
 struct LibraryPane: View {
     var host: HostController
-    @Environment(AppModel.self) private var app
+    @AppStorage("libraryGrid") private var grid = true
+    @AppStorage("librarySort") private var sort = LibrarySort.artist
     @State private var query = ""
-    @State private var results: [SongSummary]?
-    @State private var selection = Set<SongID>()
+    @State private var found: [SongID]?
+    @State private var filter = LibraryFilter()
     @State private var importing = false
     @State private var dropTargeted = false
-    @State private var queueFor: SongSummary?
-    @State private var editing: SongSummary?
-    @State private var syncing: SongSummary?
-    @State private var genre = ""
-
-    private var shown: [SongSummary] {
-        let base = (results.flatMap { r in query.isEmpty ? nil : r.compactMap { x in host.songs.first { $0.id == x.id } ?? x } }) ?? host.songs
-        return genre.isEmpty ? base : base.filter { $0.genre == genre || $0.language == genre }
-    }
+    @State private var sheet: LibrarySheet?
 
     var body: some View {
-        Table(shown, selection: $selection) {
-            TableColumn("") { s in
-                Group {
-                    if let img = app.artwork.image(s.id, host: host) { img.resizable().scaledToFill() } else { ArtworkPlaceholder(palette: s.paletteColors) }
+        let songs = shown
+        VStack(spacing: 0) {
+            LibraryFilterBar(host: host, filter: $filter, sort: $sort, count: songs.count)
+            if songs.isEmpty, !host.songs.isEmpty {
+                ContentUnavailableView {
+                    Label("No song matches", systemImage: "magnifyingglass")
+                } description: {
+                    Text("Try another spelling or remove the filters.")
+                } actions: {
+                    if filter != LibraryFilter() { Button("Remove the filters") { filter = LibraryFilter() }.buttonStyle(.glass) }
                 }
-                .frame(width: 32, height: 32)
-                .clipShape(RoundedRectangle(cornerRadius: 6))
+            } else if grid {
+                LibraryGrid(songs: songs, host: host, open: { sheet = $0 })
+            } else {
+                LibraryTable(songs: songs, host: host, open: { sheet = $0 })
             }
-            .width(40)
-            TableColumn("Title") { s in Text(s.title).fontWeight(.medium) }
-            TableColumn("Artist", value: \.artist)
-            TableColumn("Time") { s in Text(s.durationText).monospacedDigit().foregroundStyle(.secondary) }.width(60)
-            TableColumn("Lyrics") { s in
-                Text(s.lyricsKind.map { $0.rawValue.capitalized } ?? "–").foregroundStyle(.secondary)
-            }
-            .width(70)
-            TableColumn("Status") { s in ReadinessBadge(s.readiness, progress: host.preparing[s.id]) }.width(140)
-            TableColumn("Plays") { s in Text("\(s.playCount)").monospacedDigit().foregroundStyle(.secondary) }.width(50)
         }
-        .contextMenu(forSelectionType: SongID.self) { ids in
-            if let id = ids.first, let song = host.songs.first(where: { $0.id == id }) {
-                Button("Queue…") { queueFor = song }
-                Button("Play Next") { Task { try? await host.enqueue(songID: id, singerIDs: [], playNext: true, by: nil) } }
-                Divider()
-                Button("Song Settings…") { editing = song }
-                Button("Edit Lyric Timing…") { syncing = song }
-                Button("Lyrics Checked, OK to Share") { Task { await host.markLyricsReviewed(id) } }
-                Button("Find Lyrics Again (providers, then AI timing)") { Task { await host.refreshLyrics(id, force: true) } }
-                Button("Keep Stems (never auto-delete)") { Task { await host.setPinned(id, true) } }
-                Button("Allow Auto-Delete of Stems") { Task { await host.setPinned(id, false) } }
-                Button("Clear This Song's Cache") { Task { _ = await host.clearCache(ClearCacheRequest(songID: id)) } }
-            }
-        } primaryAction: { ids in
-            if let id = ids.first, let song = host.songs.first(where: { $0.id == id }) { queueFor = song }
-        }
-        .searchable(text: $query, placement: .toolbar, prompt: "Search title, artist, album")
-        .task(id: query) {
-            guard !query.isEmpty else { results = nil; return }
-            try? await Task.sleep(for: .milliseconds(120))
-            results = try? await host.search(query, filters: SearchFilters()).songs
-        }
+        .searchable(text: $query, placement: .toolbar, prompt: "Title, artist or album")
+        .task(id: query) { await search() }
         .overlay {
             if host.songs.isEmpty {
                 ContentUnavailableView {
@@ -77,18 +48,17 @@ struct LibraryPane: View {
         }
         .overlay {
             if dropTargeted {
-                RoundedRectangle(cornerRadius: 20).strokeBorder(.tint, style: StrokeStyle(lineWidth: 3, dash: [10, 6])).padding(12)
+                ZStack {
+                    RoundedRectangle(cornerRadius: 24).fill(.ultraThinMaterial)
+                    RoundedRectangle(cornerRadius: 24).strokeBorder(.tint, style: StrokeStyle(lineWidth: 3, dash: [10, 6]))
+                    Label("Drop to add to the library", systemImage: "plus.circle.fill").font(.title2.bold())
+                }
+                .padding(16)
+                .transition(.opacity)
             }
         }
-        .overlay(alignment: .bottom) {
-            if let p = host.importProgress {
-                ProgressView(value: Double(p.done), total: Double(max(p.total, 1))) { Text("Importing \(p.done) of \(p.total)") }
-                    .padding(16)
-                    .frame(width: 360)
-                    .glassEffect(.regular, in: RoundedRectangle(cornerRadius: 18))
-                    .padding(20)
-            }
-        }
+        .animation(.easeOut(duration: 0.15), value: dropTargeted)
+        .overlay(alignment: .bottom) { ImportProgress(host: host) }
         .onDrop(of: [.fileURL], isTargeted: $dropTargeted) { providers in
             Task {
                 var urls: [URL] = []
@@ -103,26 +73,274 @@ struct LibraryPane: View {
             if case .success(let urls) = result { Task { await host.importFiles(urls) } }
         }
         .toolbar {
-            ToolbarItem {
-                Button { importing = true } label: { Label("Add Music", systemImage: "plus") }
+            ToolbarItemGroup {
+                Picker("View", selection: $grid) {
+                    Label("Covers", systemImage: "square.grid.2x2").tag(true)
+                    Label("List", systemImage: "list.bullet").tag(false)
+                }
+                .pickerStyle(.segmented)
+                Button { importing = true } label: { Label("Add Music", systemImage: "plus") }.help("Add music files or a folder")
             }
         }
-        .sheet(item: $editing) { SongSettingsSheet(host: host, song: $0) }
-        .sheet(item: $syncing) { s in NavigationStack { SyncEditorView(host: host, song: s) } }
-        .toolbar {
-            Picker("Filter", selection: $genre) {
-                Text("All songs").tag("")
-                let genres = Set(host.songs.compactMap(\.genre)).sorted()
-                if !genres.isEmpty { Section("Genre") { ForEach(genres, id: \.self) { Text($0).tag($0) } } }
-                let langs = Set(host.songs.compactMap(\.language)).sorted()
-                if !langs.isEmpty { Section("Language") { ForEach(langs, id: \.self) { Text(Locale.current.localizedString(forLanguageCode: $0) ?? $0).tag($0) } } }
+        .sheet(item: $sheet) { s in
+            switch s {
+            case .queue(let song): QueueSheet(host: host, song: song)
+            case .settings(let song): SongSettingsSheet(host: host, song: song)
+            case .sync(let song): NavigationStack { SyncEditorView(host: host, song: song) }
             }
-        }
-        .sheet(item: $queueFor) { song in
-            QueueSheet(host: host, song: song)
         }
         .navigationTitle("Library")
         .navigationSubtitle("\(host.songs.count) songs")
+    }
+
+    private var shown: [SongSummary] {
+        let all = host.songs
+        guard let found, !query.isEmpty else { return sort.apply(all.filter(filter.keeps)) }
+        // Search results keep the order of relevance.
+        let byID = Dictionary(uniqueKeysWithValues: all.map { ($0.id, $0) })
+        return found.compactMap { byID[$0] }.filter(filter.keeps)
+    }
+
+    private func search() async {
+        guard !query.isEmpty else { found = nil; return }
+        try? await Task.sleep(for: .milliseconds(80))
+        guard !Task.isCancelled else { return }
+        let ids = await host.searchLibrary(query)
+        guard !Task.isCancelled else { return }
+        found = ids
+        // The online catalogs are asked once the typing rests; a missing song then goes to the downloads.
+        try? await Task.sleep(for: .milliseconds(900))
+        guard !Task.isCancelled else { return }
+        _ = try? await host.search(query, filters: SearchFilters())
+    }
+}
+
+enum LibrarySheet: Identifiable {
+    case queue(SongSummary), settings(SongSummary), sync(SongSummary)
+    var id: String {
+        switch self {
+        case .queue(let s): "queue\(s.id)"
+        case .settings(let s): "settings\(s.id)"
+        case .sync(let s): "sync\(s.id)"
+        }
+    }
+}
+
+struct LibraryFilter: Equatable {
+    var genre: String?
+    var language: String?
+    var readyOnly = false
+    var duets = false
+
+    func keeps(_ s: SongSummary) -> Bool {
+        (genre == nil || s.genre == genre) && (language == nil || s.language == language) && (!readyOnly || s.readiness == .ready) && (!duets || s.isDuet)
+    }
+}
+
+enum LibrarySort: String, CaseIterable {
+    case artist, title, plays, recent
+
+    var name: LocalizedStringKey {
+        switch self {
+        case .artist: "Artist"
+        case .title: "Title"
+        case .plays: "Most sung"
+        case .recent: "Recently added"
+        }
+    }
+
+    func apply(_ songs: [SongSummary]) -> [SongSummary] {
+        switch self {
+        case .artist: songs
+        case .title: songs.sorted { $0.title.localizedStandardCompare($1.title) == .orderedAscending }
+        case .plays: songs.sorted { $0.playCount > $1.playCount }
+        case .recent: songs.sorted { $0.id > $1.id }
+        }
+    }
+}
+
+private struct LibraryFilterBar: View {
+    var host: HostController
+    @Binding var filter: LibraryFilter
+    @Binding var sort: LibrarySort
+    var count: Int
+
+    var body: some View {
+        HStack(spacing: 10) {
+            Toggle("Ready", isOn: $filter.readyOnly)
+            Toggle("Duets", isOn: $filter.duets)
+            let genres = Set(host.songs.compactMap(\.genre)).sorted()
+            if !genres.isEmpty {
+                Picker("Genre", selection: $filter.genre) {
+                    Text("All genres").tag(String?.none)
+                    ForEach(genres, id: \.self) { Text($0).tag(Optional($0)) }
+                }
+                .labelsHidden().fixedSize()
+            }
+            let languages = Set(host.songs.compactMap(\.language)).sorted()
+            if languages.count > 1 {
+                Picker("Language", selection: $filter.language) {
+                    Text("All languages").tag(String?.none)
+                    ForEach(languages, id: \.self) { Text(Locale.current.localizedString(forLanguageCode: $0) ?? $0).tag(Optional($0)) }
+                }
+                .labelsHidden().fixedSize()
+            }
+            Spacer()
+            Text("\(count) songs").font(.callout.monospacedDigit()).foregroundStyle(.secondary)
+            Picker("Sort by", selection: $sort) { ForEach(LibrarySort.allCases, id: \.self) { Text($0.name).tag($0) } }.fixedSize()
+        }
+        .toggleStyle(.button)
+        .buttonBorderShape(.capsule)
+        .padding(.horizontal, 24).padding(.vertical, 12)
+    }
+}
+
+private struct ImportProgress: View {
+    var host: HostController
+
+    var body: some View {
+        if let p = host.importProgress {
+            ProgressView(value: Double(p.done), total: Double(max(p.total, 1))) { Text("Importing \(p.done) of \(p.total)") }
+                .padding(16)
+                .frame(width: 360)
+                .glassEffect(.regular, in: RoundedRectangle(cornerRadius: 18))
+                .padding(20)
+        }
+    }
+}
+
+private struct LibraryGrid: View {
+    var songs: [SongSummary]
+    var host: HostController
+    var open: (LibrarySheet) -> Void
+
+    var body: some View {
+        ScrollView {
+            LazyVGrid(columns: [GridItem(.adaptive(minimum: 150, maximum: 190), spacing: 20, alignment: .top)], spacing: 24) {
+                ForEach(songs) { s in
+                    SongTile(song: s, host: host, size: 150) { open(.queue(s)) }
+                        .contextMenu { SongMenu(song: s, host: host, open: open) }
+                }
+            }
+            .padding(.horizontal, 24).padding(.vertical, 8)
+        }
+    }
+}
+
+/// A cover with its title: a click picks who sings, the small button plays it next.
+struct SongTile: View {
+    var song: SongSummary
+    var host: HostController
+    var size: CGFloat
+    var action: () -> Void
+    @State private var hovered = false
+
+    var body: some View {
+        Button(action: action) {
+            VStack(alignment: .leading, spacing: 8) {
+                CoverView(song: song, size: size, radius: 14, host: host)
+                    .overlay(alignment: .topTrailing) { status }
+                    .overlay {
+                        if hovered {
+                            RoundedRectangle(cornerRadius: 14).fill(.black.opacity(0.35))
+                            Image(systemName: "plus").font(.system(size: 26, weight: .bold)).foregroundStyle(.white)
+                        }
+                    }
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(song.title).font(.callout.weight(.semibold)).lineLimit(1)
+                    Text(song.artist).font(.caption).opacity(0.65).lineLimit(1)
+                }
+                .frame(width: size, alignment: .leading)
+            }
+            .contentShape(.rect)
+        }
+        .buttonStyle(.plain)
+        .onHover { h in withAnimation(.easeOut(duration: 0.12)) { hovered = h } }
+        .help("\(song.title) · \(song.artist)")
+        .accessibilityLabel(Text(verbatim: "\(song.title), \(song.artist)"))
+    }
+
+    /// Only what needs attention: a ready song shows nothing.
+    @ViewBuilder private var status: some View {
+        if song.readiness != .ready {
+            Group {
+                switch song.readiness {
+                case .processing, .queuedForProcessing: ProgressView(value: host.preparing[song.id] ?? 0).progressViewStyle(.circular).controlSize(.mini)
+                case .failed: Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.orange)
+                case .missingFile: Image(systemName: "questionmark.folder.fill")
+                default: Image(systemName: "circle.dashed")
+                }
+            }
+            .font(.caption.bold())
+            .frame(width: 26, height: 26)
+            .background(.black.opacity(0.55), in: .circle)
+            .foregroundStyle(.white)
+            .padding(7)
+        }
+    }
+}
+
+private struct LibraryTable: View {
+    var songs: [SongSummary]
+    var host: HostController
+    var open: (LibrarySheet) -> Void
+    @State private var selection = Set<SongID>()
+
+    var body: some View {
+        Table(songs, selection: $selection) {
+            TableColumn("Title") { s in
+                HStack(spacing: 10) {
+                    CoverView(song: s, size: 34, radius: 7, host: host)
+                    Text(s.title).fontWeight(.medium).lineLimit(1)
+                    if s.isDuet { Image(systemName: "person.2.fill").font(.caption).foregroundStyle(.secondary).help("Duet") }
+                }
+            }
+            TableColumn("Artist", value: \.artist)
+            TableColumn("Time") { s in Text(s.durationText).monospacedDigit().foregroundStyle(.secondary) }.width(56)
+            TableColumn("Lyrics") { s in Text(lyrics(s.lyricsKind)).foregroundStyle(.secondary) }.width(80)
+            TableColumn("Status") { s in ReadinessBadge(s.readiness, progress: host.preparing[s.id]) }.width(130)
+            TableColumn("Sung") { s in Text("\(s.playCount)").monospacedDigit().foregroundStyle(.secondary) }.width(46)
+        }
+        .scrollContentBackground(.hidden)
+        .contextMenu(forSelectionType: SongID.self) { ids in
+            if let song = songs.first(where: { ids.contains($0.id) }) { SongMenu(song: song, host: host, open: open) }
+        } primaryAction: { ids in
+            if let song = songs.first(where: { ids.contains($0.id) }) { open(.queue(song)) }
+        }
+    }
+
+    private func lyrics(_ k: LyricsKind?) -> LocalizedStringKey {
+        switch k {
+        case .syllable: "Syllable"
+        case .word: "Word"
+        case .line: "Line"
+        case .plain: "Text only"
+        case nil: "–"
+        }
+    }
+}
+
+struct SongMenu: View {
+    var song: SongSummary
+    var host: HostController
+    var open: (LibrarySheet) -> Void
+
+    var body: some View {
+        let id = song.id
+        Button("Queue…", systemImage: "plus") { open(.queue(song)) }
+        Button("Play Next", systemImage: "text.line.first.and.arrowtriangle.forward") { Task { try? await host.enqueue(songID: id, singerIDs: [], playNext: true, by: nil) } }
+        Divider()
+        Button("Song Settings…", systemImage: "slider.horizontal.3") { open(.settings(song)) }
+        Menu("Lyrics") {
+            Button("Edit Lyric Timing…") { open(.sync(song)) }
+            Button("Find Lyrics Again (providers, then AI timing)") { Task { await host.refreshLyrics(id, force: true) } }
+            Button("Lyrics Checked, OK to Share") { Task { await host.markLyricsReviewed(id) } }
+        }
+        Menu("Storage") {
+            Button("Keep Stems (never auto-delete)") { Task { await host.setPinned(id, true) } }
+            Button("Allow Auto-Delete of Stems") { Task { await host.setPinned(id, false) } }
+            Button("Clear This Song's Cache") { Task { _ = await host.clearCache(ClearCacheRequest(songID: id)) } }
+        }
     }
 }
 
@@ -136,7 +354,13 @@ struct QueueSheet: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 18) {
-            Text("Who sings \(song.title)?").font(.title2.bold())
+            HStack(spacing: 14) {
+                CoverView(song: song, size: 64, radius: 12, host: host)
+                VStack(alignment: .leading, spacing: 3) {
+                    Text("Who is singing?").font(.title2.bold())
+                    Text(verbatim: "\(song.title) · \(song.artist)").foregroundStyle(.secondary).lineLimit(1)
+                }
+            }
             if song.isDuet { Label("Duet: pick two singers", systemImage: "person.2.wave.2").foregroundStyle(.secondary) }
             ScrollView {
                 LazyVGrid(columns: [GridItem(.adaptive(minimum: 140))], spacing: 10) {
@@ -158,7 +382,7 @@ struct QueueSheet: View {
             }
             if let error { Text(error).foregroundStyle(.red).font(.callout) }
             HStack {
-                Button("Cancel") { dismiss() }
+                Button("Cancel") { dismiss() }.keyboardShortcut(.cancelAction)
                 Spacer()
                 Button("Play Next") { queue(next: true) }
                 Button("Add to Queue") { queue(next: false) }.buttonStyle(.glassProminent).keyboardShortcut(.defaultAction)

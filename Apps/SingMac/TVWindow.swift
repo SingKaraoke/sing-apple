@@ -4,9 +4,6 @@ import SingDesign
 import SingHost
 import SwiftUI
 
-/// The TV is a borderless full-screen window on the chosen display, or a normal window when only one screen exists.
-@MainActor
-@Observable
 /// A borderless TV window that still takes the keyboard, so Escape and Command-W always work.
 final class TVPanel: NSWindow {
     var onEscape: (() -> Void)?
@@ -25,11 +22,13 @@ final class TVPanel: NSWindow {
     }
 }
 
+/// The TV is a borderless full-screen window on the chosen display, or a normal window when only one screen exists.
 @MainActor
+@Observable
 final class TVWindowController {
-    private var window: NSWindow?
+    @ObservationIgnored private var window: NSWindow?
     private(set) var isVisible = false
-    private var observers: [NSObjectProtocol] = []
+    @ObservationIgnored private var observers: [NSObjectProtocol] = []
 
     static var screens: [NSScreen] { NSScreen.screens }
 
@@ -126,13 +125,17 @@ struct TVControls {
     var quit: () -> Void
 }
 
+/// Kept out of the view's state so moving the mouse does not redraw the stage.
+@MainActor final class PointerActivity { var last = Date.distantPast }
+
 struct TVRootView: View {
     var host: HostController
     var artwork: ArtworkCache
     var theme: () -> SingTheme
     var controls: TVControls
     @State private var showControls = false
-    @State private var lastMove = Date.distantPast
+    @State private var pointer = PointerActivity()
+    private var lastMove: Date { get { pointer.last } nonmutating set { pointer.last = newValue } }
 
     func makeModel() -> TVStageModel {
         let np = host.nowPlaying
@@ -149,6 +152,8 @@ struct TVRootView: View {
             duration: host.duration,
             queuePreview: host.queue.entries
         )
+        model.backdrop = host.settings.tv.background == .artwork ? artwork.backdrop(np.entry?.song.id, host: host) : nil
+        model.artworkFor = { [artwork, host] in artwork.image($0, host: host) }
         model.pitch = host.displayPitch
         model.result = host.nowPlaying.state == .finished ? host.lastResult : nil
         model.leaderboard = host.tonightBoard
@@ -191,13 +196,13 @@ struct TVRootView: View {
             .onContinuousHover { phase in
                 if case .active = phase {
                     lastMove = .now
-                    withAnimation(.easeOut(duration: 0.2)) { showControls = true }
+                    if !showControls { withAnimation(.easeOut(duration: 0.2)) { showControls = true } }
                 }
             }
-            .task {
-                while !Task.isCancelled {
+            .task(id: showControls) {
+                while showControls, !Task.isCancelled {
                     try? await Task.sleep(for: .seconds(1))
-                    if showControls, Date.now.timeIntervalSince(lastMove) > 3 {
+                    if Date.now.timeIntervalSince(lastMove) > 3 {
                         withAnimation(.easeIn(duration: 0.4)) { showControls = false }
                     }
                 }

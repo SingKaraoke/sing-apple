@@ -5,6 +5,36 @@ import SingHost
 import SwiftUI
 import UniformTypeIdentifiers
 
+enum SettingsCategory: String, CaseIterable {
+    case tv, sound, party, quiz, lyrics, library, access, upkeep
+
+    var title: LocalizedStringKey {
+        switch self {
+        case .tv: "TV"
+        case .sound: "Sound and mics"
+        case .party: "Party"
+        case .quiz: "La Suite !"
+        case .lyrics: "Lyrics"
+        case .library: "Library and songs"
+        case .access: "Access and privacy"
+        case .upkeep: "Backups and upkeep"
+        }
+    }
+
+    var symbol: String {
+        switch self {
+        case .tv: "tv"
+        case .sound: "mic"
+        case .party: "party.popper"
+        case .quiz: "text.word.spacing"
+        case .lyrics: "text.quote"
+        case .library: "square.stack"
+        case .access: "lock"
+        case .upkeep: "wrench.and.screwdriver"
+        }
+    }
+}
+
 struct SettingsPane: View {
     @Bindable var host: HostController
     @Environment(AppModel.self) private var app
@@ -28,8 +58,52 @@ struct SettingsPane: View {
     @State private var antraPassword = ""
     @State private var antraCredentialStatus: String?
 
+    @State private var category = SettingsCategory.tv
+    @State private var exportFile: SQLiteDocument?
+
     var body: some View {
-        Form {
+        HStack(spacing: 0) {
+            List(SettingsCategory.allCases, id: \.self, selection: Binding(get: { category }, set: { if let c = $0 { category = c } })) { c in
+                Label(c.title, systemImage: c.symbol).padding(.vertical, 3).tag(c)
+            }
+            .listStyle(.sidebar)
+            .scrollContentBackground(.hidden)
+            .frame(width: 210)
+            Divider()
+            Form { sections }
+                .formStyle(.grouped)
+                .frame(maxWidth: 760)
+                .frame(maxWidth: .infinity)
+                .id(category)
+        }
+        .fileImporter(isPresented: $pickingFolder, allowedContentTypes: [.folder]) { r in
+            if case .success(let url) = r { host.watchFolder = url }
+        }
+        .background(EmptyView().fileImporter(isPresented: $pickingRelink, allowedContentTypes: [.folder]) { r in
+            if case .success(let url) = r { Task { let n = await host.relink(folder: url); toolStatus = "Found \(n) moved song(s)" } }
+        })
+        .background(EmptyView().fileImporter(isPresented: $pickingCache, allowedContentTypes: [.folder]) { r in
+            if case .success(let url) = r { Task { do { try await host.moveCache(to: url); toolStatus = "Caches moved; restart Sing! to use them" } catch { toolStatus = error.localizedDescription } } }
+        })
+        .background(EmptyView().fileImporter(isPresented: $pickingVideo, allowedContentTypes: [.movie]) { r in
+            if case .success(let url) = r { host.tvVideoURL = url; host.settings.tv.background = .video }
+        })
+        .navigationTitle("Settings")
+        .fileExporter(isPresented: $exporting, document: exportFile, contentType: .data, defaultFilename: "Sing backup.sqlite") { _ in }
+        .confirmationDialog("Erase history, singers, favorites, recordings, settings and caches?", isPresented: $confirmReset, titleVisibility: .visible) {
+            Button("Erase everything", role: .destructive) { Task { await host.factoryReset() } }
+        } message: { Text("A last backup is saved first. Music files stay where they are and are processed again.") }
+        .task {
+            profiles = await host.settingsProfiles()
+            languages = await LyricsTranslator.languages().map { LanguageOption(code: $0.code, name: $0.name) }
+            outputs = AudioDevices.outputs
+            inputs = AudioDevices.inputs
+        }
+    }
+
+    @ViewBuilder private var sections: some View {
+        switch category {
+        case .tv:
             Section("TV") {
                 Picker("Show the TV on", selection: Binding(get: { app.tv.preferredScreenName ?? "" }, set: { app.tv.preferredScreenName = $0.isEmpty ? nil : $0; if app.tv.isVisible { app.showTV() } })) {
                     Text("Automatic (second display, else a window)").tag("")
@@ -41,6 +115,65 @@ struct SettingsPane: View {
                     Text("Move it if words light up before or after you hear them.").font(.caption).foregroundStyle(.secondary)
                 }
             }
+            TVDisplaySettingsSections(tv: $host.settings.tv, languages: languages)
+        case .sound:
+            Section("Audio") {
+                Picker("Music and mics play on", selection: $host.outputDeviceUID) {
+                    Text("System default").tag(String?.none)
+                    ForEach(outputs) { d in Text(d.isHDMI ? "\(d.name) (TV)" : d.name).tag(Optional(d.uid)) }
+                }
+                Picker("Singer's headphones (monitor)", selection: $host.monitorDeviceUID) {
+                    Text("None").tag(String?.none)
+                    ForEach(outputs) { d in Text(d.name).tag(Optional(d.uid)) }
+                }
+                Picker("Microphone", selection: $host.inputDeviceUID) {
+                    Text("System default").tag(String?.none)
+                    ForEach(inputs) { d in Text(d.name).tag(Optional(d.uid)) }
+                }
+            }
+            MicSettingsSection(playback: $host.settings.playback, channels: host.micChannels)
+        case .party:
+            Section("Quick settings") {
+                HStack {
+                    ForEach(profiles) { p in Button(p.name) { Task { await host.applySettingsProfile(p.name, by: "Mac") } } }
+                    Spacer()
+                    TextField("Save current as…", text: $profileName).frame(width: 160)
+                    Button("Save") { Task { await host.saveSettingsProfile(profileName); profileName = ""; profiles = await host.settingsProfiles() } }.disabled(profileName.isEmpty)
+                }
+            }
+            PartySettingsSections(settings: $host.settings)
+        case .quiz:
+            QuizSettingsSections(quiz: $host.settings.quiz, system: $host.settings.system)
+        case .lyrics:
+            Section("Lyrics sources") {
+                Toggle("Sing lyrics database", isOn: $host.settings.services.singAPIEnabled)
+                TextField("Sing API address", text: $host.settings.services.singAPIBase)
+                Toggle("NetEase (word synced)", isOn: $host.settings.services.neteaseEnabled)
+                Toggle("Kugou (word synced)", isOn: $host.settings.services.kugouEnabled)
+                Toggle("QQ Music (line synced)", isOn: $host.settings.services.qqEnabled)
+                Toggle("Musixmatch (word synced when available)", isOn: $host.settings.services.musixmatchEnabled)
+                Toggle("LRCLIB (line synced)", isOn: $host.settings.services.lrclibEnabled)
+                Toggle("Word timing with on-device AI when only line timing exists", isOn: $host.settings.services.aiAlignmentEnabled)
+                Toggle("Search Apple Music and Deezer catalogs from the pads", isOn: $host.settings.services.catalogSearchEnabled)
+                VStack(alignment: .leading) {
+                    Text("Order when two sources are equally precise")
+                    List {
+                        ForEach(host.settings.services.providerOrder, id: \.self) { Text($0) }
+                            .onMove { host.settings.services.providerOrder.move(fromOffsets: $0, toOffset: $1) }
+                    }
+                    .frame(height: 150)
+                }
+                Stepper("Give up on a source after \(Int(host.settings.services.timeoutSeconds)) s", value: $host.settings.services.timeoutSeconds, in: 2...20)
+                Toggle("Share AI-synced and fixed lyrics with the Sing database", isOn: $host.settings.services.uploadsEnabled)
+                TextField("Upload API address", text: $host.settings.services.uploadAPIBase)
+                if host.pendingUploads > 0 { LabeledContent("Waiting to upload", value: "\(host.pendingUploads)") }
+                Button("Reset these to the defaults") { host.settings.services = ServiceSettings() }
+                HStack {
+                    Button("Test connection") { testAPI() }
+                    if let apiStatus { Text(apiStatus).foregroundStyle(.secondary) }
+                }
+            }
+        case .library:
             Section("Library") {
                 LabeledContent("Watch folder", value: host.watchFolder?.path ?? "None")
                 HStack {
@@ -110,62 +243,29 @@ struct SettingsPane: View {
                     }
                 }
             }
-            TVDisplaySettingsSections(tv: $host.settings.tv, languages: languages)
-            Section("Audio") {
-                Picker("Music and mics play on", selection: $host.outputDeviceUID) {
-                    Text("System default").tag(String?.none)
-                    ForEach(outputs) { d in Text(d.isHDMI ? "\(d.name) (TV)" : d.name).tag(Optional(d.uid)) }
+            Section("Vocal separation") {
+                LabeledContent("Model", value: host.modelAvailable ? "HTDemucs (Core ML)" : "Not installed")
+                if !host.modelAvailable {
+                    Text("Put htdemucs.mlpackage in \(host.paths.models.path) and relaunch.").font(.caption).foregroundStyle(.secondary)
+                    Button("Open Models folder") { NSWorkspace.shared.open(host.paths.models) }
                 }
-                Picker("Singer's headphones (monitor)", selection: $host.monitorDeviceUID) {
-                    Text("None").tag(String?.none)
-                    ForEach(outputs) { d in Text(d.name).tag(Optional(d.uid)) }
-                }
-                Picker("Microphone", selection: $host.inputDeviceUID) {
-                    Text("System default").tag(String?.none)
-                    ForEach(inputs) { d in Text(d.name).tag(Optional(d.uid)) }
-                }
+                Button("Open data folder") { NSWorkspace.shared.open(host.paths.root) }
             }
-            Section("Quick settings") {
-                HStack {
-                    ForEach(profiles) { p in Button(p.name) { Task { await host.applySettingsProfile(p.name, by: "Mac") } } }
-                    Spacer()
-                    TextField("Save current as…", text: $profileName).frame(width: 160)
-                    Button("Save") { Task { await host.saveSettingsProfile(profileName); profileName = ""; profiles = await host.settingsProfiles() } }.disabled(profileName.isEmpty)
-                }
-            }
-            PartySettingsSections(settings: $host.settings)
-            QuizSettingsSections(quiz: $host.settings.quiz, system: $host.settings.system)
-            MicSettingsSection(playback: $host.settings.playback, channels: host.micChannels)
-            LocksSection(locks: $host.settings.locks)
-            Section("Lyrics sources") {
-                Toggle("Sing lyrics database", isOn: $host.settings.services.singAPIEnabled)
-                TextField("Sing API address", text: $host.settings.services.singAPIBase)
-                Toggle("NetEase (word synced)", isOn: $host.settings.services.neteaseEnabled)
-                Toggle("Kugou (word synced)", isOn: $host.settings.services.kugouEnabled)
-                Toggle("QQ Music (line synced)", isOn: $host.settings.services.qqEnabled)
-                Toggle("Musixmatch (word synced when available)", isOn: $host.settings.services.musixmatchEnabled)
-                Toggle("LRCLIB (line synced)", isOn: $host.settings.services.lrclibEnabled)
-                Toggle("Word timing with on-device AI when only line timing exists", isOn: $host.settings.services.aiAlignmentEnabled)
-                Toggle("Search Apple Music and Deezer catalogs from the pads", isOn: $host.settings.services.catalogSearchEnabled)
-                VStack(alignment: .leading) {
-                    Text("Order when two sources are equally precise")
-                    List {
-                        ForEach(host.settings.services.providerOrder, id: \.self) { Text($0) }
-                            .onMove { host.settings.services.providerOrder.move(fromOffsets: $0, toOffset: $1) }
+            Section("AI models") {
+                ForEach(host.installedModels()) { m in
+                    HStack {
+                        VStack(alignment: .leading) {
+                            Text(m.name)
+                            Text("\(m.task) · \(ByteCountFormatter.string(fromByteCount: m.bytes, countStyle: .file))").font(.caption).foregroundStyle(.secondary)
+                        }
+                        Spacer()
+                        Button("Remove", role: .destructive) { host.removeModel(m.name); modelsTick += 1 }
                     }
-                    .frame(height: 150)
                 }
-                Stepper("Give up on a source after \(Int(host.settings.services.timeoutSeconds)) s", value: $host.settings.services.timeoutSeconds, in: 2...20)
-                Toggle("Share AI-synced and fixed lyrics with the Sing database", isOn: $host.settings.services.uploadsEnabled)
-                TextField("Upload API address", text: $host.settings.services.uploadAPIBase)
-                if host.pendingUploads > 0 { LabeledContent("Waiting to upload", value: "\(host.pendingUploads)") }
-                Button("Reset these to the defaults") { host.settings.services = ServiceSettings() }
-                HStack {
-                    Button("Test connection") { testAPI() }
-                    if let apiStatus { Text(apiStatus).foregroundStyle(.secondary) }
-                }
+                Button("Reinstall the models shipped with Sing!") { host.reinstallBundledModels(); modelsTick += 1 }
             }
-            OwnerSettingsSections(settings: $host.settings)
+            .id(modelsTick)
+        case .access:
             Section {
                 LabeledContent("Status", value: host.processingStatus)
                 SecureField("Owner PIN", text: $pin, prompt: Text(host.ownerPINSet ? "PIN set, type a new one" : "No PIN"))
@@ -176,6 +276,9 @@ struct SettingsPane: View {
             } header: { Text("Owner") } footer: {
                 Text("With a PIN, host pads must enter it before changing storage, lyrics sources, processing, network or unpairing devices. Five wrong tries lock the pad out for a while.")
             }
+            OwnerSettingsSections(settings: $host.settings)
+            LocksSection(locks: $host.settings.locks)
+        case .upkeep:
             Section {
                 LabeledContent("Last backup", value: host.lastBackupDate?.formatted(date: .abbreviated, time: .shortened) ?? "Never")
                 HStack {
@@ -183,7 +286,11 @@ struct SettingsPane: View {
                         let url = host.paths.root.appendingPathComponent("Backups/sing-manual-\(Int(Date.now.timeIntervalSince1970)).sqlite")
                         try? host.backupDatabase(to: url)
                     }
-                    Button("Export…") { exporting = true }
+                    Button("Export…") {
+                        guard let data = try? host.exportDatabase() else { return }
+                        exportFile = SQLiteDocument(data: data)
+                        exporting = true
+                    }
                     Button("Show backups") { NSWorkspace.shared.open(host.paths.root.appendingPathComponent("Backups")) }
                 }
                 Button("Erase everything and start over…", role: .destructive) { confirmReset = true }
@@ -224,52 +331,6 @@ struct SettingsPane: View {
             } header: { Text("Upkeep and tools") } footer: {
                 Text("The nightly upkeep processes the library, checks and cleans the caches, and backs up while nobody sings. Moving the caches takes effect after Sing! restarts.")
             }
-            Section("AI models") {
-                ForEach(host.installedModels()) { m in
-                    HStack {
-                        VStack(alignment: .leading) {
-                            Text(m.name)
-                            Text("\(m.task) · \(ByteCountFormatter.string(fromByteCount: m.bytes, countStyle: .file))").font(.caption).foregroundStyle(.secondary)
-                        }
-                        Spacer()
-                        Button("Remove", role: .destructive) { host.removeModel(m.name); modelsTick += 1 }
-                    }
-                }
-                Button("Reinstall the models shipped with Sing!") { host.reinstallBundledModels(); modelsTick += 1 }
-            }
-            .id(modelsTick)
-            Section("Vocal separation") {
-                LabeledContent("Model", value: host.modelAvailable ? "HTDemucs (Core ML)" : "Not installed")
-                if !host.modelAvailable {
-                    Text("Put htdemucs.mlpackage in \(host.paths.models.path) and relaunch.").font(.caption).foregroundStyle(.secondary)
-                    Button("Open Models folder") { NSWorkspace.shared.open(host.paths.models) }
-                }
-                Button("Open data folder") { NSWorkspace.shared.open(host.paths.root) }
-            }
-        }
-        .formStyle(.grouped)
-        .fileImporter(isPresented: $pickingFolder, allowedContentTypes: [.folder]) { r in
-            if case .success(let url) = r { host.watchFolder = url }
-        }
-        .background(EmptyView().fileImporter(isPresented: $pickingRelink, allowedContentTypes: [.folder]) { r in
-            if case .success(let url) = r { Task { let n = await host.relink(folder: url); toolStatus = "Found \(n) moved song(s)" } }
-        })
-        .background(EmptyView().fileImporter(isPresented: $pickingCache, allowedContentTypes: [.folder]) { r in
-            if case .success(let url) = r { Task { do { try await host.moveCache(to: url); toolStatus = "Caches moved; restart Sing! to use them" } catch { toolStatus = error.localizedDescription } } }
-        })
-        .background(EmptyView().fileImporter(isPresented: $pickingVideo, allowedContentTypes: [.movie]) { r in
-            if case .success(let url) = r { host.tvVideoURL = url; host.settings.tv.background = .video }
-        })
-        .navigationTitle("Settings")
-        .fileExporter(isPresented: $exporting, document: SQLiteDocument(data: (try? host.exportDatabase()) ?? Data()), contentType: .data, defaultFilename: "Sing backup.sqlite") { _ in }
-        .confirmationDialog("Erase history, singers, favorites, recordings, settings and caches?", isPresented: $confirmReset, titleVisibility: .visible) {
-            Button("Erase everything", role: .destructive) { Task { await host.factoryReset() } }
-        } message: { Text("A last backup is saved first. Music files stay where they are and are processed again.") }
-        .task {
-            profiles = await host.settingsProfiles()
-            languages = await LyricsTranslator.languages().map { LanguageOption(code: $0.code, name: $0.name) }
-            outputs = AudioDevices.outputs
-            inputs = AudioDevices.inputs
         }
     }
 

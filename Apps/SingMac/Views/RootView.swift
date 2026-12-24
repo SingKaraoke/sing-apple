@@ -5,19 +5,19 @@ import SwiftUI
 import Translation
 
 enum Pane: String, CaseIterable, Identifiable {
-    case nowPlaying, queue, downloads, library, quiz, singers, stats, pads, storage, settings
+    case nowPlaying, queue, library, quiz, singers, stats, pads, downloads, settings, storage
     var id: String { rawValue }
 
-    var title: String {
+    var title: LocalizedStringKey {
         switch self {
-        case .nowPlaying: "Now Playing"
+        case .nowPlaying: "On stage"
         case .queue: "Queue"
         case .downloads: "Downloads"
         case .library: "Library"
         case .quiz: "La Suite !"
         case .singers: "Singers"
         case .stats: "Stats"
-        case .pads: "Pads"
+        case .pads: "Devices"
         case .storage: "Storage"
         case .settings: "Settings"
         }
@@ -26,12 +26,12 @@ enum Pane: String, CaseIterable, Identifiable {
     var symbol: String {
         switch self {
         case .nowPlaying: "music.mic"
-        case .queue: "list.number"
+        case .queue: "list.triangle"
         case .downloads: "arrow.down.circle"
-        case .library: "music.note.list"
+        case .library: "square.stack"
         case .quiz: "text.word.spacing"
-        case .singers: "person.2.fill"
-        case .stats: "chart.bar.xaxis"
+        case .singers: "person.2"
+        case .stats: "chart.bar"
         case .pads: "ipad.and.iphone"
         case .storage: "internaldrive"
         case .settings: "slider.horizontal.3"
@@ -41,43 +41,35 @@ enum Pane: String, CaseIterable, Identifiable {
 
 struct RootView: View {
     @Environment(AppModel.self) private var app
-    @State private var pane: Pane? = .nowPlaying
 
     var body: some View {
         if let host = app.host {
+            @Bindable var app = app
             NavigationSplitView {
-                List(selection: $pane) {
-                    Section {
-                        ForEach([Pane.nowPlaying, .queue, .downloads, .library, .quiz]) { p in row(p, host: host) }
+                List(selection: $app.pane) {
+                    Section("Show") {
+                        ForEach([Pane.nowPlaying, .queue, .quiz]) { SidebarRow(pane: $0, host: host) }
+                    }
+                    Section("Music") {
+                        ForEach([Pane.library, .downloads]) { SidebarRow(pane: $0, host: host) }
                     }
                     Section("Party") {
-                        ForEach([Pane.singers, .stats, .pads]) { p in row(p, host: host) }
+                        ForEach([Pane.singers, .stats, .pads]) { SidebarRow(pane: $0, host: host) }
                     }
-                    Section {
-                        row(.settings, host: host)
+                    Section("Mac") {
+                        ForEach([Pane.storage, .settings]) { SidebarRow(pane: $0, host: host) }
                     }
                 }
-                .navigationSplitViewColumnWidth(min: 200, ideal: 220)
-                .safeAreaInset(edge: .bottom) { SidebarFooter(host: host, app: app).padding(10) }
+                .navigationSplitViewColumnWidth(min: 190, ideal: 210, max: 260)
+                .safeAreaInset(edge: .bottom) { SidebarFooter(host: host, app: app).padding(12) }
             } detail: {
-                Group {
-                    switch pane ?? .nowPlaying {
-                    case .nowPlaying: NowPlayingPane(host: host)
-                    case .queue: QueuePane(host: host)
-                    case .downloads: DownloadsPane(host: host) { pane = .settings }
-                    case .library: LibraryPane(host: host)
-                    case .quiz: QuizPane(host: host)
-                    case .singers: SingersPane(host: host)
-                    case .stats: StatsPane(host: host)
-                    case .pads: PadsPane(host: host)
-                    case .storage: StoragePane(host: host)
-                    case .settings: SettingsPane(host: host)
+                PaneContent(pane: app.pane ?? .nowPlaying, host: host)
+                    .safeAreaInset(edge: .bottom, spacing: 0) {
+                        if host.mode != .quiz { PlayerBar(host: host).padding(.horizontal, 16).padding(.bottom, 14).padding(.top, 6) }
                     }
-                }
-                .toolbar {
-                    ToolbarItem(placement: .navigation) { ModeToolbarPicker(host: host) }
-                    TransportToolbar(host: host)
-                }
+                    .toolbar {
+                        ToolbarItem(placement: .principal) { ModeToolbarPicker(host: host) }
+                    }
             }
             .overlay {
                 if host.mode == nil {
@@ -85,34 +77,89 @@ struct RootView: View {
                 }
             }
             .animation(.easeInOut(duration: 0.4), value: host.mode)
-            .onChange(of: host.mode) { _, m in if m == .quiz { pane = .quiz } }
+            .onChange(of: host.mode) { _, m in
+                if m == .quiz { app.pane = .quiz } else if app.pane == .quiz { app.pane = .nowPlaying }
+            }
             .translationTask(host.pendingTranslationDownload.map { TranslationSession.Configuration(source: .init(identifier: $0.source), target: .init(identifier: $0.target)) }) { session in
                 nonisolated(unsafe) let s = session
                 try? await s.prepareTranslation()
                 host.translationDownloadFinished()
             }
-            .overlay(alignment: .bottom) {
-                if let error = host.lastError {
-                    Text(error)
-                        .font(.callout)
-                        .padding(.horizontal, 16).padding(.vertical, 10)
-                        .glassEffect(.regular.tint(.orange.opacity(0.3)), in: .capsule)
-                        .padding(20)
-                        .onTapGesture { host.clearError() }
-                        .transition(.move(edge: .bottom).combined(with: .opacity))
-                }
-            }
+            .overlay(alignment: .top) { ErrorBanner(host: host) }
         } else if let error = app.startupError {
             ContentUnavailableView("Sing! could not start", systemImage: "exclamationmark.triangle", description: Text(error))
         } else {
             ProgressView("Starting Sing!…")
         }
     }
+}
 
-    @ViewBuilder private func row(_ p: Pane, host: HostController) -> some View {
-        Label(p.title, systemImage: p.symbol)
-            .badge(p == .queue ? host.queue.entries.count : (p == .pads ? host.connectedPads.count : (p == .downloads ? host.antraDownloads.items.filter { $0.state == .waiting || $0.state == .downloading }.count : 0)))
-            .tag(p)
+private struct PaneContent: View {
+    var pane: Pane
+    var host: HostController
+    @Environment(AppModel.self) private var app
+
+    var body: some View {
+        switch pane {
+        case .nowPlaying: NowPlayingPane(host: host)
+        case .queue: QueuePane(host: host)
+        case .downloads: DownloadsPane(host: host) { app.pane = .settings }
+        case .library: LibraryPane(host: host)
+        case .quiz: QuizPane(host: host)
+        case .singers: SingersPane(host: host)
+        case .stats: StatsPane(host: host)
+        case .pads: PadsPane(host: host)
+        case .storage: StoragePane(host: host)
+        case .settings: SettingsPane(host: host)
+        }
+    }
+}
+
+/// Each row reads its own counter, so a new pad or queue entry only redraws that row.
+private struct SidebarRow: View {
+    var pane: Pane
+    var host: HostController
+
+    private var count: Int {
+        switch pane {
+        case .queue: host.queue.entries.count + host.requests.count
+        case .pads: host.connectedPads.count
+        case .downloads: host.antraDownloads.items.count { $0.state == .waiting || $0.state == .downloading }
+        default: 0
+        }
+    }
+
+    var body: some View {
+        Label(pane.title, systemImage: pane.symbol).badge(count).tag(pane)
+    }
+}
+
+/// A problem, told once at the top of the window; it leaves by itself.
+private struct ErrorBanner: View {
+    var host: HostController
+
+    var body: some View {
+        ZStack {
+            if let error = host.lastError {
+                HStack(spacing: 12) {
+                    Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.orange)
+                    Text(error).font(.callout).lineLimit(3)
+                    Button { host.clearError() } label: { Image(systemName: "xmark").font(.caption.bold()) }
+                        .buttonStyle(.plain).foregroundStyle(.secondary).help("Close")
+                }
+                .padding(.horizontal, 18).padding(.vertical, 12)
+                .frame(maxWidth: 640)
+                .fixedSize(horizontal: false, vertical: true)
+                .glassEffect(.regular, in: .capsule)
+                .padding(16)
+                .transition(.move(edge: .top).combined(with: .opacity))
+                .task(id: error) {
+                    try? await Task.sleep(for: .seconds(12))
+                    if !Task.isCancelled { host.clearError() }
+                }
+            }
+        }
+        .animation(.spring(response: 0.45, dampingFraction: 0.85), value: host.lastError)
     }
 }
 
@@ -125,7 +172,7 @@ struct ModeToolbarPicker: View {
             ForEach(AppMode.allCases, id: \.self) { m in Label(m.title, systemImage: m.symbol).tag(m) }
         }
         .pickerStyle(.segmented)
-        .help("Karaoké ou La Suite ! (⌘⇧M)")
+        .help("Karaoke or La Suite ! (⌘⇧M)")
     }
 }
 
@@ -134,60 +181,28 @@ struct SidebarFooter: View {
     var app: AppModel
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            HStack {
-                Circle().fill(host.serverRunning ? .green : .red).frame(width: 8, height: 8)
-                Text(host.serverRunning ? "Pads can connect" : "Pad server off").font(.caption)
-                Spacer()
-            }
-            Button {
-                app.toggleTV()
-            } label: {
-                Label(app.tv.isVisible ? "Hide TV" : "Show TV", systemImage: "tv")
-                    .frame(maxWidth: .infinity)
-            }
-            .buttonStyle(.glass)
-        }
-    }
-}
-
-struct TransportToolbar: ToolbarContent {
-    var host: HostController
-
-    var body: some ToolbarContent {
-        ToolbarItemGroup(placement: .principal) {
-            Button { host.restart() } label: { Image(systemName: "backward.end.fill") }
-                .help("Restart the song")
-            Button { host.togglePause() } label: {
-                Image(systemName: host.nowPlaying.state == .playing ? "pause.fill" : "play.fill")
-                    .contentTransition(.symbolEffect(.replace))
-            }
-            .help("Play or pause")
-            Button { Task { await host.playNext() } } label: { Image(systemName: "forward.end.fill") }
-                .help("Next song")
-        }
-        ToolbarItem(placement: .principal) {
-            NowPlayingTicker(host: host)
-        }
-    }
-}
-
-struct NowPlayingTicker: View {
-    var host: HostController
-
-    var body: some View {
-        HStack(spacing: 10) {
-            if let e = host.nowPlaying.entry {
-                VStack(alignment: .leading, spacing: 1) {
-                    Text(e.song.title).font(.callout.weight(.semibold)).lineLimit(1)
-                    Text(e.singers.map(\.name).joined(separator: " & ").nilIfEmpty ?? e.song.artist).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+        VStack(alignment: .leading, spacing: 10) {
+            Button { app.toggleTV() } label: {
+                HStack(spacing: 10) {
+                    Image(systemName: app.tv.isVisible ? "tv.fill" : "tv").font(.title3).frame(width: 24)
+                    VStack(alignment: .leading, spacing: 1) {
+                        Text("TV screen").font(.callout.weight(.semibold))
+                        Text(app.tv.isVisible ? "On, click to hide" : "Off, click to show").font(.caption).foregroundStyle(.secondary)
+                    }
+                    Spacer(minLength: 0)
                 }
-            } else {
-                Text("Nothing playing").font(.callout).foregroundStyle(.secondary)
+                .padding(.horizontal, 12).padding(.vertical, 9)
+                .contentShape(.rect)
             }
+            .buttonStyle(.plain)
+            .glassEffect(app.tv.isVisible ? .regular.tint(.accentColor.opacity(0.35)).interactive() : .regular.interactive(), in: RoundedRectangle(cornerRadius: 14))
+            .help("Show or hide the TV (⌘⇧T)")
+            HStack(spacing: 6) {
+                Circle().fill(host.serverRunning ? .green : .red).frame(width: 7, height: 7)
+                Text(host.serverRunning ? "Devices can connect" : "Device server off").font(.caption).foregroundStyle(.secondary)
+            }
+            .padding(.leading, 4)
         }
-        .frame(minWidth: 200, alignment: .leading)
-        .padding(.horizontal, 8)
     }
 }
 

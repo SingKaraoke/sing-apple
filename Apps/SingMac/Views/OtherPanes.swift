@@ -7,25 +7,13 @@ import SwiftUI
 
 struct QueuePane: View {
     var host: HostController
+    @Environment(AppModel.self) private var app
 
     var body: some View {
         let entries = host.queue.withEstimates(remainingCurrent: max(0, host.duration - host.lyricTime))
         List {
             ForEach(Array(entries.enumerated()), id: \.element.id) { i, e in
-                HStack(spacing: 12) {
-                    Text("\(i + 1)").font(.title3.monospacedDigit().bold()).foregroundStyle(.secondary).frame(width: 28)
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(e.song.title).fontWeight(.semibold)
-                        Text(e.song.artist).foregroundStyle(.secondary)
-                    }
-                    Spacer()
-                    HStack { ForEach(e.singers) { SingerChip($0) } }
-                    ReadinessBadge(e.song.readiness, progress: host.preparing[e.song.id]).frame(width: 130, alignment: .leading)
-                    if let t = e.estimatedStart { Text(t, style: .time).monospacedDigit().foregroundStyle(.secondary) }
-                    Button(role: .destructive) { try? host.removeFromQueue(e.id, by: nil) } label: { Image(systemName: "xmark.circle.fill") }
-                        .buttonStyle(.borderless)
-                }
-                .padding(.vertical, 4)
+                QueueRow(position: i + 1, entry: e, host: host)
             }
             .onMove { from, to in
                 guard let f = from.first else { return }
@@ -34,38 +22,84 @@ struct QueuePane: View {
             if !host.requests.isEmpty {
                 Section("Requested, not in your library") {
                     ForEach(host.requests) { r in
-                        HStack(spacing: 12) {
+                        HStack(spacing: 14) {
                             AsyncImage(url: r.track.artworkURL.flatMap(URL.init(string:))) { $0.resizable().scaledToFill() } placeholder: { Color.gray.opacity(0.2) }
-                                .frame(width: 36, height: 36).clipShape(RoundedRectangle(cornerRadius: 6))
-                            VStack(alignment: .leading) {
+                                .frame(width: 44, height: 44).clipShape(RoundedRectangle(cornerRadius: 9))
+                            VStack(alignment: .leading, spacing: 2) {
                                 Text(r.track.title).fontWeight(.semibold)
-                                Text("\(r.track.artist) · \(r.track.sources.joined(separator: ", "))").foregroundStyle(.secondary)
+                                Text(verbatim: "\(r.track.artist) · \(r.track.sources.joined(separator: ", "))").foregroundStyle(.secondary)
                                 Text(requestDownloadStatus(r.track.id, host: host))
                                     .font(.caption).foregroundStyle(.secondary)
                             }
                             Spacer()
                             HStack { ForEach(r.singers) { SingerChip($0, compact: true) } }
-                            Text("\(r.votes) ♥").monospacedDigit().foregroundStyle(.secondary)
+                            Text(verbatim: "\(r.votes) ♥").monospacedDigit().foregroundStyle(.secondary)
                             Button { host.dismissRequest(r.id) } label: { Image(systemName: "checkmark.circle") }
                                 .buttonStyle(.borderless).help("Mark as handled")
                         }
+                        .padding(.vertical, 4)
                     }
                 }
             }
         }
+        .scrollContentBackground(.hidden)
+        .animation(.spring(response: 0.4, dampingFraction: 0.85), value: entries.map(\.id))
         .overlay {
-            if entries.isEmpty { ContentUnavailableView("The queue is empty", systemImage: "list.number", description: Text("Songs queued from the library or from pads show up here.")) }
+            if entries.isEmpty, host.requests.isEmpty {
+                ContentUnavailableView {
+                    Label("The queue is empty", systemImage: "list.triangle")
+                } description: {
+                    Text("Songs queued from the library or from a phone show up here.")
+                } actions: {
+                    Button("Open the library") { app.pane = .library }.buttonStyle(.glassProminent)
+                }
+            }
         }
         .navigationTitle("Queue")
-        .navigationSubtitle(host.session.map { "Party started \($0.startedAt.formatted(date: .omitted, time: .shortened))" } ?? "No party running")
+        .navigationSubtitle(host.session.map { Text("Party started \($0.startedAt.formatted(date: .omitted, time: .shortened))") } ?? Text("No party running"))
         .toolbar {
             ToolbarItem {
                 if host.session != nil {
-                    Button("End Party") { Task { await host.endSession() } }
+                    Button("End Party") { Task { await host.endSession() } }.help("Shows the evening's summary on the TV")
                 } else {
                     Button("Start Party") { Task { await host.startSession() } }
                 }
             }
+        }
+    }
+}
+
+private struct QueueRow: View {
+    var position: Int
+    var entry: QueueEntry
+    var host: HostController
+    @State private var hovered = false
+
+    var body: some View {
+        HStack(spacing: 14) {
+            Text("\(position)").font(.title3.monospacedDigit().bold()).foregroundStyle(.secondary).frame(width: 26)
+            CoverView(song: entry.song, size: 48, radius: 10, host: host)
+            VStack(alignment: .leading, spacing: 3) {
+                Text(entry.song.title).fontWeight(.semibold).lineLimit(1)
+                Text(entry.song.artist).foregroundStyle(.secondary).lineLimit(1)
+            }
+            Spacer()
+            HStack(spacing: 12) { ForEach(entry.singers) { SingerChip($0) } }
+            if entry.song.readiness != .ready { ReadinessBadge(entry.song.readiness, progress: host.preparing[entry.song.id]) }
+            if let t = entry.estimatedStart { Text(t, style: .time).monospacedDigit().foregroundStyle(.secondary).frame(width: 54, alignment: .trailing) }
+            HStack(spacing: 8) {
+                Button { try? host.moveInQueue(entry.id, to: 0) } label: { Image(systemName: "arrow.up.to.line") }.help("Sing next").disabled(position == 1)
+                Button(role: .destructive) { try? host.removeFromQueue(entry.id, by: nil) } label: { Image(systemName: "xmark") }.help("Remove from the queue")
+            }
+            .buttonStyle(.borderless)
+            .opacity(hovered ? 1 : 0.35)
+        }
+        .padding(.vertical, 6)
+        .contentShape(.rect)
+        .onHover { hovered = $0 }
+        .contextMenu {
+            Button("Sing next") { try? host.moveInQueue(entry.id, to: 0) }
+            Button("Remove from the queue", role: .destructive) { try? host.removeFromQueue(entry.id, by: nil) }
         }
     }
 }
@@ -155,21 +189,28 @@ struct SingersPane: View {
 
     var body: some View {
         ScrollView {
-            LazyVGrid(columns: [GridItem(.adaptive(minimum: 220), spacing: 16)], spacing: 16) {
+            LazyVGrid(columns: [GridItem(.adaptive(minimum: 250), spacing: 16)], spacing: 16) {
                 ForEach(host.singers) { s in
-                    VStack(alignment: .leading, spacing: 10) {
-                        SingerChip(s)
-                        Text("\(stats[s.id]?.plays ?? 0) songs sung").font(.callout).foregroundStyle(.secondary)
-                        if let top = stats[s.id]?.topSongs.first {
-                            Text("Favourite: \(top.song.title)").font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                    HStack(spacing: 14) {
+                        Text(s.emoji ?? String(s.name.prefix(1)).uppercased())
+                            .font(.system(size: 24, weight: .bold, design: .rounded))
+                            .foregroundStyle(.black.opacity(0.75))
+                            .frame(width: 54, height: 54)
+                            .background(s.color, in: .circle)
+                        VStack(alignment: .leading, spacing: 3) {
+                            HStack(spacing: 6) {
+                                Text(s.name).font(.headline).lineLimit(1)
+                                if s.isGuest == true { Text("Guest").font(.caption2.bold()).padding(.horizontal, 7).padding(.vertical, 2).background(.quaternary, in: .capsule) }
+                            }
+                            Text("\(stats[s.id]?.plays ?? 0) songs sung").font(.callout).foregroundStyle(.secondary)
+                            if let top = stats[s.id]?.topSongs.first {
+                                Text("Favourite: \(top.song.title)").font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                            }
                         }
+                        Spacer(minLength: 0)
                     }
-                    .frame(maxWidth: .infinity, alignment: .leading)
                     .padding(16)
-                    .glassEffect(.regular.tint(s.color.opacity(0.15)), in: RoundedRectangle(cornerRadius: 20))
-                    .overlay(alignment: .topTrailing) {
-                        if s.isGuest == true { Text("Guest").font(.caption.bold()).padding(6).glassEffect(.regular, in: .capsule).padding(8) }
-                    }
+                    .background(.quaternary.opacity(0.5), in: RoundedRectangle(cornerRadius: 20))
                     .contentShape(Rectangle())
                     .onTapGesture { editing = s }
                     .task { stats[s.id] = try? await host.singerStats(s.id) }
@@ -238,7 +279,7 @@ struct StatsPane: View {
                             .frame(height: 180)
                         }
                         .padding(18)
-                        .glassEffect(.regular, in: RoundedRectangle(cornerRadius: 20))
+                        .background(.quaternary.opacity(0.5), in: RoundedRectangle(cornerRadius: 20))
                     }
                 }
             }
@@ -251,7 +292,7 @@ struct StatsPane: View {
 
 struct StatTile: View {
     var value: String
-    var label: String
+    var label: LocalizedStringKey
 
     var body: some View {
         VStack(alignment: .leading) {
@@ -260,12 +301,12 @@ struct StatTile: View {
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(18)
-        .glassEffect(.regular, in: RoundedRectangle(cornerRadius: 20))
+        .background(.quaternary.opacity(0.5), in: RoundedRectangle(cornerRadius: 20))
     }
 }
 
 struct RankCard: View {
-    var title: String
+    var title: LocalizedStringKey
     var rows: [(String, Int, String?)]
 
     var body: some View {
@@ -284,7 +325,7 @@ struct RankCard: View {
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(18)
-        .glassEffect(.regular, in: RoundedRectangle(cornerRadius: 20))
+        .background(.quaternary.opacity(0.5), in: RoundedRectangle(cornerRadius: 20))
     }
 }
 
@@ -316,11 +357,11 @@ struct PadsPane: View {
             }
             .padding(24)
         }
-        .navigationTitle("Pads")
+        .navigationTitle("Devices")
         .task(id: host.connectedPads.map(\.padID)) { pads = await host.padList(); audit = await host.auditLog() }
     }
 
-    private func codeCard(title: String, subtitle: String, code: String, url: String, @ViewBuilder extra: () -> some View = { EmptyView() }) -> some View {
+    private func codeCard(title: LocalizedStringKey, subtitle: LocalizedStringKey, code: String, url: String, @ViewBuilder extra: () -> some View = { EmptyView() }) -> some View {
         VStack(alignment: .leading, spacing: 14) {
             Text(title).font(.title3.bold())
             Text(subtitle).font(.callout).foregroundStyle(.secondary)
@@ -335,7 +376,7 @@ struct PadsPane: View {
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(18)
-        .glassEffect(.regular, in: RoundedRectangle(cornerRadius: 20))
+        .background(.quaternary.opacity(0.5), in: RoundedRectangle(cornerRadius: 20))
     }
 }
 

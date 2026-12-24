@@ -4,74 +4,74 @@ import SingDesign
 import SingHost
 import SwiftUI
 
+/// What is happening on stage: the song and its words, what comes next, and the sound.
 struct NowPlayingPane: View {
     var host: HostController
-    @Environment(AppModel.self) private var app
     @Environment(\.singTheme) private var theme
 
     var body: some View {
         let np = host.nowPlaying
         ZStack {
-            BlobBackground(colors: (np.entry?.song.paletteColors ?? theme.blobs).vivid(with: theme), base: theme.background, period: 40, dim: 0.45, still: np.state != .playing || !(NSApp.isActive))
-            ScrollView {
-                VStack(spacing: 28) {
-                    header(np)
-                    if np.entry != nil {
-                        lyricsPreview
-                        progress
-                    }
-                    GlassEffectContainer(spacing: 20) {
-                        HStack(alignment: .top, spacing: 20) {
-                            mixer
-                            upNext
+            BlobBackground(colors: (np.entry?.song.paletteColors ?? theme.blobs).vivid(with: theme), base: theme.background, period: 48, dim: 0.5, still: np.state != .playing)
+            GeometryReader { geo in
+                let wide = geo.size.width > 900
+                ScrollView {
+                    VStack(spacing: 20) {
+                        if wide {
+                            HStack(alignment: .top, spacing: 20) {
+                                stage(np)
+                                UpNextCard(host: host).frame(width: 320)
+                            }
+                        } else {
+                            stage(np)
+                            UpNextCard(host: host)
+                        }
+                        if wide {
+                            HStack(alignment: .top, spacing: 20) { SongMixCard(host: host); MicCard(host: host) }
+                        } else {
+                            SongMixCard(host: host)
+                            MicCard(host: host)
                         }
                     }
+                    .padding(24)
+                    .frame(maxWidth: 1280)
+                    .frame(maxWidth: .infinity)
                 }
-                .padding(32)
-                .frame(maxWidth: 1000)
-                .frame(maxWidth: .infinity)
+                .scrollIndicators(.never)
             }
         }
+        .environment(\.colorScheme, .dark)
         .foregroundStyle(.white)
-        .navigationTitle("Now Playing")
+        .navigationTitle("On stage")
     }
 
-    @ViewBuilder private func header(_ np: NowPlaying) -> some View {
-        HStack(spacing: 28) {
-            Group {
-                if let img = app.artwork.image(np.entry?.song.id, host: host) {
-                    img.resizable().scaledToFill()
-                } else {
-                    ArtworkPlaceholder(palette: np.entry?.song.paletteColors ?? theme.blobs, symbol: "music.mic")
+    @ViewBuilder private func stage(_ np: NowPlaying) -> some View {
+        if let entry = np.entry {
+            VStack(alignment: .leading, spacing: 18) {
+                HStack(spacing: 22) {
+                    CoverView(song: entry.song, size: 132, radius: 20, host: host)
+                        .shadow(color: .black.opacity(0.35), radius: 20, y: 10)
+                        .id(entry.song.id)
+                        .transition(.scale(scale: 0.9).combined(with: .opacity))
+                    VStack(alignment: .leading, spacing: 6) {
+                        Text(label(np.state)).font(.subheadline.weight(.semibold)).foregroundStyle(theme.accentSoft)
+                        Text(entry.song.title).font(.system(size: 34, weight: .bold)).lineLimit(2).minimumScaleFactor(0.7)
+                        Text(entry.song.artist).font(.title3).opacity(0.75).lineLimit(1)
+                        if !entry.singers.isEmpty { HStack(spacing: 14) { ForEach(entry.singers) { SingerChip($0) } }.padding(.top, 4) }
+                    }
+                    Spacer(minLength: 0)
                 }
+                if np.state == .preparing { PreparingRow(host: host, id: entry.song.id) } else { StageLyrics(host: host) }
             }
-            .frame(width: 200, height: 200)
-            .clipShape(RoundedRectangle(cornerRadius: 24))
-            .shadow(color: .black.opacity(0.35), radius: 24, y: 12)
-            .id(np.entry?.song.id)
-            .transition(.scale(scale: 0.9).combined(with: .opacity))
-
-            VStack(alignment: .leading, spacing: 10) {
-                Text(stateLabel(np)).font(.caption.weight(.bold)).textCase(.uppercase).opacity(0.7)
-                Text(np.entry?.song.title ?? "Nothing playing").font(.system(size: 40, weight: .heavy)).lineLimit(2)
-                Text(np.entry?.song.artist ?? "Queue a song from the library or from a pad.").font(.title3).opacity(0.75)
-                HStack {
-                    ForEach(np.entry?.singers ?? []) { SingerChip($0) }
-                }
-                if np.state == .preparing, let id = np.entry?.song.id {
-                    ProgressView(value: host.preparing[id] ?? 0) { Text("Separating vocals…").font(.caption) }
-                        .tint(.white)
-                        .frame(maxWidth: 320)
-                }
-            }
-            Spacer()
+            .animation(.spring(response: 0.6, dampingFraction: 0.85), value: entry.id)
+        } else {
+            QuickStart(host: host)
         }
-        .animation(.spring(response: 0.6, dampingFraction: 0.85), value: np.entry?.id)
     }
 
-    private func stateLabel(_ np: NowPlaying) -> String {
-        switch np.state {
-        case .idle: "Idle"
+    private func label(_ s: PlaybackState) -> LocalizedStringKey {
+        switch s {
+        case .idle: "Waiting for a song"
         case .preparing: "Preparing"
         case .countdown: "Get ready"
         case .playing: "Now singing"
@@ -79,88 +79,218 @@ struct NowPlayingPane: View {
         case .finished: "Finished"
         }
     }
+}
 
-    private var lyricsPreview: some View {
-        TimelineView(.animation(minimumInterval: 1 / 30, paused: host.nowPlaying.state != .playing)) { _ in
-            let t = host.lyricTime
-            VStack(alignment: .leading, spacing: 12) {
-                if let lyrics = host.lyrics {
-                    let i = lyrics.lineIndex(at: t + 0.15) ?? -1
-                    if i >= 0 {
-                        KaraokeLineView(segments: lyrics.lines[i].segments, time: t, font: theme.lyricFont(size: 30), wordSpacing: 8, wipe: lyrics.kind >= .word || host.settings.tv.estimatedWordWipe)
-                            .id(i)
-                    }
-                    if lyrics.lines.indices.contains(i + 1) {
-                        Text(lyrics.lines[i + 1].text).font(theme.lyricFont(size: 20)).opacity(0.5)
-                    }
-                    HStack(spacing: 6) {
-                        Image(systemName: "text.quote")
-                        Text("\(lyrics.kind.rawValue.capitalized) synced · \(lyrics.source.rawValue)")
-                    }
-                    .font(.caption).opacity(0.6)
-                } else {
-                    Text("No lyrics found for this song").opacity(0.6)
-                }
-            }
-            .frame(maxWidth: .infinity, minHeight: 110, alignment: .leading)
-            .padding(20)
-            .glassEffect(.regular, in: RoundedRectangle(cornerRadius: 24))
+private struct PreparingRow: View {
+    var host: HostController
+    var id: SongID
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text("Separating the voice from the music…").font(.headline)
+            ProgressView(value: host.preparing[id] ?? 0).tint(.white)
+            Text("The song starts by itself when it is ready.").font(.callout).opacity(0.7)
         }
+        .frame(maxWidth: .infinity, minHeight: 220, alignment: .leading)
+        .padding(24)
+        .glassEffect(.regular, in: RoundedRectangle(cornerRadius: 24))
+    }
+}
+
+/// The same scrolling words as the TV, in small.
+private struct StageLyrics: View {
+    var host: HostController
+
+    private var settings: TVDisplaySettings {
+        var tv = host.settings.tv
+        tv.lyricSize = 68
+        tv.contextLines = 2
+        tv.showPreviousLine = true
+        tv.showNextLine = true
+        tv.showTranslation = false
+        return tv
     }
 
-    private var progress: some View {
-        TimelineView(.animation(minimumInterval: 0.25, paused: host.nowPlaying.state != .playing)) { _ in
-            let pos = max(0, host.lyricTime - host.lyricOffset)
-            let dur = max(host.duration, 1)
-            VStack(spacing: 6) {
-                Slider(value: Binding(get: { pos }, set: { host.seek(to: $0) }), in: 0...dur)
-                    .tint(.white)
-                HStack {
-                    Text(format(pos))
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            if let lyrics = host.lyrics, lyrics.kind != .plain {
+                LyricsColumn(lyrics: lyrics, clock: { [host] in host.lyricTime }, settings: settings, singers: host.nowPlaying.entry?.singers ?? [], scale: 0.42)
+                    .frame(height: 230)
+                HStack(spacing: 6) {
+                    Image(systemName: "text.quote")
+                    Text(sync(lyrics.kind)) + Text(verbatim: " · \(lyrics.source.rawValue)")
                     Spacer()
-                    Text("-" + format(dur - pos))
+                    TimingControl(host: host)
                 }
-                .font(.caption.monospacedDigit()).opacity(0.7)
+                .font(.caption).opacity(0.75)
+            } else {
+                ContentUnavailableView("No synced lyrics for this song", systemImage: "text.quote", description: Text("Right-click it in the library to look for lyrics again or to time them yourself."))
+                    .frame(height: 230)
             }
         }
+        .padding(20)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .glassEffect(.regular, in: RoundedRectangle(cornerRadius: 24))
     }
 
-    private func format(_ t: Double) -> String {
-        let s = Int(max(0, t))
-        return String(format: "%d:%02d", s / 60, s % 60)
+    private func sync(_ k: LyricsKind) -> LocalizedStringKey {
+        switch k {
+        case .syllable: "Synced by syllable"
+        case .word: "Synced by word"
+        case .line: "Synced by line"
+        case .plain: "Not synced"
+        }
     }
+}
 
-    private var mixer: some View {
-        @Bindable var host = host
-        return VStack(alignment: .leading, spacing: 16) {
-            Text("Mix").font(.headline)
-            LabeledSlider(title: "Guide vocal", value: Binding(get: { host.nowPlaying.guideVocal }, set: { host.setGuideVocal($0) }), format: { "\(Int($0 * 100))%" })
-            LabeledSlider(title: "Music volume", value: $host.settings.playback.musicVolume, format: { "\(Int($0 * 100))%" })
-            HStack {
-                Stepper("Key: \(host.nowPlaying.keyShift > 0 ? "+" : "")\(host.nowPlaying.keyShift)", value: Binding(get: { host.nowPlaying.keyShift }, set: { host.setKey($0) }), in: -6...6)
-                Spacer()
-                Stepper("Tempo: \(Int((host.nowPlaying.tempo * 100).rounded()))%", value: Binding(get: { host.nowPlaying.tempo }, set: { host.setTempo($0) }), in: 0.75...1.25, step: 0.05)
+/// Words too early or too late for this song: fixed on the spot and remembered.
+private struct TimingControl: View {
+    var host: HostController
+
+    var body: some View {
+        let ms = host.nowPlaying.lyricOffsetMs
+        HStack(spacing: 8) {
+            Text("Words")
+            Button { host.setLyricOffset(ms - 100) } label: { Image(systemName: "minus.circle.fill") }.help("Show the words earlier")
+            Text(verbatim: ms == 0 ? "0 s" : String(format: "%+.1f s", Double(ms) / 1000)).monospacedDigit().frame(minWidth: 44)
+            Button { host.setLyricOffset(ms + 100) } label: { Image(systemName: "plus.circle.fill") }.help("Show the words later")
+        }
+        .buttonStyle(.plain)
+        .font(.callout)
+    }
+}
+
+/// Nothing playing: songs that can start right now.
+private struct QuickStart: View {
+    var host: HostController
+    @Environment(AppModel.self) private var app
+    @State private var songs: [SongSummary] = []
+    @State private var queueFor: SongSummary?
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 20) {
+            VStack(alignment: .leading, spacing: 6) {
+                Text("What shall we sing?").font(.system(size: 34, weight: .bold))
+                Text("Pick a song here, in the library or from a phone.").font(.title3).opacity(0.75)
             }
-            .font(.callout)
+            if songs.isEmpty {
+                Button { app.pane = .library } label: { Label("Open the library", systemImage: "square.stack") }.buttonStyle(.glassProminent).controlSize(.large)
+            } else {
+                LazyVGrid(columns: [GridItem(.adaptive(minimum: 128, maximum: 170), spacing: 16, alignment: .top)], alignment: .leading, spacing: 18) {
+                    ForEach(songs) { s in SongTile(song: s, host: host, size: 128) { queueFor = s } }
+                }
+            }
+        }
+        .frame(maxWidth: .infinity, minHeight: 300, alignment: .topLeading)
+        .task(id: host.songs.count) {
+            let shelves = (try? await host.browse(singer: nil, limit: 10))?.shelves ?? []
+            songs = (shelves.first { $0.kind == .mostSung && $0.songs.count >= 4 } ?? shelves.first { $0.kind == .ready } ?? shelves.first)?.songs.prefix(10).map { $0 } ?? []
+        }
+        .sheet(item: $queueFor) { QueueSheet(host: host, song: $0) }
+    }
+}
+
+private struct UpNextCard: View {
+    var host: HostController
+    @Environment(AppModel.self) private var app
+
+    var body: some View {
+        let entries = host.queue.withEstimates(remainingCurrent: max(0, host.duration - host.lyricTime))
+        VStack(alignment: .leading, spacing: 14) {
             HStack {
-                if host.nowPlaying.loopStartMs != nil {
-                    Button("Stop practice loop") { host.setLoop(start: nil, end: nil) }
-                } else {
-                    Button("Practice: loop this line") {
-                        if let l = host.lyrics, let i = l.lineIndex(at: host.lyricTime) ?? l.lines.firstIndex(where: { $0.start > host.lyricTime }) {
-                            host.setLoop(start: Int(max(0, l.lines[i].start - 1) * 1000), end: Int((l.lines[i].end + 0.6) * 1000))
+                Text("Up next").font(.headline)
+                Spacer()
+                if !entries.isEmpty { Button("See all") { app.pane = .queue }.buttonStyle(.plain).font(.callout).opacity(0.75) }
+            }
+            if entries.isEmpty {
+                Text("The queue is empty").opacity(0.6)
+            }
+            ForEach(entries.prefix(6)) { e in
+                HStack(spacing: 11) {
+                    CoverView(song: e.song, size: 42, radius: 9, host: host)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(e.song.title).font(.callout.weight(.semibold)).lineLimit(1)
+                        HStack(spacing: 5) {
+                            ForEach(e.singers.prefix(3)) { s in Circle().fill(s.color).frame(width: 7, height: 7) }
+                            Text(e.singers.map(\.name).joined(separator: " & ").nilIfEmpty ?? e.song.artist).font(.caption).opacity(0.7).lineLimit(1)
                         }
                     }
+                    Spacer(minLength: 4)
+                    if let t = e.estimatedStart { Text(t, style: .time).font(.caption.monospacedDigit()).opacity(0.65) }
                 }
             }
-            .buttonStyle(.glass)
-            Divider().opacity(0.3)
-            HStack {
-                Toggle("Microphone", isOn: $host.settings.playback.micEnabled)
-                Spacer()
-                MicMeter(level: { host.micLevel }, active: host.micRunning)
+        }
+        .padding(20)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .glassEffect(.regular, in: RoundedRectangle(cornerRadius: 24))
+    }
+}
+
+private struct SongMixCard: View {
+    var host: HostController
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 16) {
+            Text("Song").font(.headline)
+            HStack(spacing: 14) {
+                StepField(title: "Key", text: host.nowPlaying.keyShift == 0 ? "0" : String(format: "%+d", host.nowPlaying.keyShift),
+                          down: { host.setKey(host.nowPlaying.keyShift - 1) }, up: { host.setKey(host.nowPlaying.keyShift + 1) }, reset: { host.setKey(0) })
+                StepField(title: "Tempo", text: "\(Int((host.nowPlaying.tempo * 100).rounded())) %",
+                          down: { host.setTempo(host.nowPlaying.tempo - 0.05) }, up: { host.setTempo(host.nowPlaying.tempo + 0.05) }, reset: { host.setTempo(1) })
             }
-            if let msg = host.micStateText {
+            .disabled(host.nowPlaying.entry == nil)
+            if host.nowPlaying.loopStartMs != nil {
+                Button { host.setLoop(start: nil, end: nil) } label: { Label("Stop practice loop", systemImage: "repeat") }.buttonStyle(.glassProminent)
+            } else {
+                Button { loopLine() } label: { Label("Practice: loop this line", systemImage: "repeat") }.buttonStyle(.glass).disabled(host.lyrics == nil)
+            }
+        }
+        .padding(20)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .glassEffect(.regular, in: RoundedRectangle(cornerRadius: 24))
+    }
+
+    private func loopLine() {
+        guard let l = host.lyrics, let i = l.lineIndex(at: host.lyricTime) ?? l.lines.firstIndex(where: { $0.start > host.lyricTime }) else { return }
+        host.setLoop(start: Int(max(0, l.lines[i].start - 1) * 1000), end: Int((l.lines[i].end + 0.6) * 1000))
+    }
+}
+
+private struct StepField: View {
+    var title: LocalizedStringKey
+    var text: String
+    var down: () -> Void
+    var up: () -> Void
+    var reset: () -> Void
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text(title).font(.callout)
+            HStack(spacing: 0) {
+                Button(action: down) { Image(systemName: "minus").frame(width: 34, height: 30).contentShape(.rect) }
+                Text(text).monospacedDigit().fontWeight(.semibold).frame(maxWidth: .infinity).contentShape(.rect).onTapGesture(count: 2, perform: reset).help("Double-click to reset")
+                Button(action: up) { Image(systemName: "plus").frame(width: 34, height: 30).contentShape(.rect) }
+            }
+            .buttonStyle(.plain)
+            .background(.white.opacity(0.1), in: .capsule)
+        }
+        .frame(maxWidth: .infinity)
+    }
+}
+
+private struct MicCard: View {
+    @Bindable var host: HostController
+
+    var body: some View {
+        let on = host.settings.playback.micEnabled
+        VStack(alignment: .leading, spacing: 16) {
+            HStack(spacing: 12) {
+                Text("Microphone").font(.headline)
+                MicMeter(level: { [host] in host.micLevel }, active: host.micRunning)
+                Spacer()
+                Toggle("Microphone", isOn: $host.settings.playback.micEnabled).toggleStyle(.switch).labelsHidden()
+            }
+            if on, let msg = host.micStateText {
                 VStack(alignment: .leading, spacing: 8) {
                     Label(msg, systemImage: "mic.slash.fill").font(.callout)
                     HStack {
@@ -172,36 +302,15 @@ struct NowPlayingPane: View {
                     .buttonStyle(.glass)
                 }
                 .padding(12)
-                .glassEffect(.regular.tint(.orange.opacity(0.3)), in: RoundedRectangle(cornerRadius: 16))
+                .background(.orange.opacity(0.18), in: RoundedRectangle(cornerRadius: 16))
             }
-            LabeledSlider(title: "Mic volume", value: $host.settings.playback.micGain, format: { "\(Int($0 * 100))%" })
+            LabeledSlider(title: "Mic volume", value: $host.settings.playback.micGain, format: { "\(Int($0 * 100)) %" })
             Picker("Effect", selection: $host.settings.playback.micPreset) {
-                ForEach(MicPreset.allCases, id: \.rawValue) { Text($0.name).tag($0.rawValue) }
+                ForEach(MicPreset.allCases, id: \.rawValue) { Text(LocalizedStringKey($0.name)).tag($0.rawValue) }
             }
-            LabeledSlider(title: "Reverb", value: $host.settings.playback.micReverb, format: { "\(Int($0 * 100))%" })
-            LabeledSlider(title: "Echo", value: $host.settings.playback.micEcho, format: { "\(Int($0 * 100))%" })
-        }
-        .padding(20)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .glassEffect(.regular, in: RoundedRectangle(cornerRadius: 24))
-    }
-
-    private var upNext: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            Text("Up next").font(.headline)
-            if host.queue.entries.isEmpty {
-                Text("The queue is empty").opacity(0.6)
-            }
-            ForEach(host.queue.withEstimates(remainingCurrent: max(0, host.duration - host.lyricTime)).prefix(5)) { e in
-                HStack(spacing: 10) {
-                    if let s = e.singers.first { SingerChip(s, compact: true) }
-                    VStack(alignment: .leading) {
-                        Text(e.song.title).fontWeight(.semibold).lineLimit(1)
-                        Text(e.song.artist).font(.caption).opacity(0.7).lineLimit(1)
-                    }
-                    Spacer()
-                    if let t = e.estimatedStart { Text(t, style: .time).font(.caption.monospacedDigit()).opacity(0.7) }
-                }
+            HStack(spacing: 18) {
+                LabeledSlider(title: "Reverb", value: $host.settings.playback.micReverb, format: { "\(Int($0 * 100)) %" })
+                LabeledSlider(title: "Echo", value: $host.settings.playback.micEcho, format: { "\(Int($0 * 100)) %" })
             }
         }
         .padding(20)
@@ -211,7 +320,7 @@ struct NowPlayingPane: View {
 }
 
 struct LabeledSlider: View {
-    var title: String
+    var title: LocalizedStringKey
     @Binding var value: Double
     var range: ClosedRange<Double> = 0...1
     var format: (Double) -> String
@@ -224,7 +333,7 @@ struct LabeledSlider: View {
                 Text(format(value)).monospacedDigit().opacity(0.7)
             }
             .font(.callout)
-            Slider(value: $value, in: range)
+            Slider(value: $value, in: range).controlSize(.small).tint(.white)
         }
     }
 }

@@ -13,14 +13,20 @@ struct SingMacApp: App {
             RootView()
                 .environment(app)
                 .environment(\.singTheme, app.theme)
-                .frame(minWidth: 1100, minHeight: 700)
+                .frame(minWidth: 1080, minHeight: 680)
                 .task { await app.start() }
         }
+        .defaultSize(width: 1360, height: 860)
         .windowToolbarStyle(.unified)
         MenuBarExtra("Sing!", systemImage: "music.mic") {
             MenuBarContent().environment(app)
         }
         .commands {
+            CommandMenu("Go") {
+                ForEach(Array(Pane.allCases.prefix(9).enumerated()), id: \.element) { i, p in
+                    Button(p.title) { app.pane = p }.keyboardShortcut(KeyEquivalent(Character("\(i + 1)")), modifiers: .command)
+                }
+            }
             CommandMenu("Playback") {
                 Button("Play or Pause") { app.host?.togglePause() }.keyboardShortcut(.space, modifiers: [])
                 Button("Next Song") { Task { await app.host?.playNext() } }.keyboardShortcut(.rightArrow, modifiers: .command)
@@ -28,7 +34,7 @@ struct SingMacApp: App {
                 Divider()
                 Button(app.tv.isVisible ? "Hide TV Window" : "Show TV Window") { app.toggleTV() }.keyboardShortcut("t", modifiers: [.command, .shift])
                 Divider()
-                Button(app.host?.mode == .quiz ? "Passer en Karaoké" : "Passer en La Suite !") {
+                Button(app.host?.mode == .quiz ? "Switch to karaoke" : "Switch to La Suite !") {
                     app.host?.setMode(app.host?.mode == .quiz ? .karaoke : .quiz)
                 }
                 .keyboardShortcut("m", modifiers: [.command, .shift])
@@ -44,6 +50,7 @@ final class AppModel {
     var startupError: String?
     let tv = TVWindowController()
     let artwork = ArtworkCache()
+    var pane: Pane? = .nowPlaying
 
     var theme: SingTheme { SingTheme(id: host?.settings.theme.preset) }
 
@@ -54,7 +61,7 @@ final class AppModel {
             host = h
             // A normal quit is not a crash: do not resume the song on the next launch.
             NotificationCenter.default.addObserver(forName: NSApplication.willTerminateNotification, object: nil, queue: .main) { _ in
-                MainActor.assumeIsolated { h.clearResumePoint() }
+                MainActor.assumeIsolated { h.clearResumePoint(); h.flushSettings() }
             }
             await h.start()
             if UserDefaults.standard.bool(forKey: "tvVisible") || NSScreen.screens.count > 1 { showTV() }
@@ -79,19 +86,6 @@ final class AppModel {
         } else {
             showTV()
         }
-    }
-}
-
-@MainActor
-final class ArtworkCache {
-    private var images: [SongID: NSImage] = [:]
-
-    func image(_ id: SongID?, host: HostController?) -> Image? {
-        guard let id, let host else { return nil }
-        if let i = images[id] { return Image(nsImage: i) }
-        guard let url = host.artworkFiles[id], let img = NSImage(contentsOf: url) else { return nil }
-        images[id] = img
-        return Image(nsImage: img)
     }
 }
 
