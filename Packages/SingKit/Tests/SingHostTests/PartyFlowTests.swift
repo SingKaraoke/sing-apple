@@ -139,3 +139,21 @@ extension PartyFlowTests {
         h.stopPlayback()
     }
 }
+
+extension PartyFlowTests {
+    @Test func aRequestWaitsWhenTheSingerIsAtTheLimit() async throws {
+        let h = try await makePartyHost()
+        h.mode = .quiz // Nothing plays: the queue only fills.
+        let a = try await h.addSinger(name: "A", emoji: nil, padID: nil)
+        h.settings.queue.maxQueuedPerSinger = 1
+        try await h.enqueue(songID: h.songs[0].id, singerIDs: [a.id], playNext: false, by: nil)
+        let wanted = h.songs[1]
+        h.addRequest(CatalogTrack(id: "x", title: wanted.title, artist: wanted.artist, album: nil, durationMs: 1000, artworkURL: nil, isrc: nil, sources: [], year: nil), singerIDs: [a.id])
+        await h.fulfillRequests()
+        #expect(h.requests.count == 1)
+        h.queue = QueueModel()
+        await h.fulfillRequests()
+        #expect(h.requests.isEmpty)
+        #expect(h.queue.entries.map(\.song.id) == [wanted.id])
+    }
+}

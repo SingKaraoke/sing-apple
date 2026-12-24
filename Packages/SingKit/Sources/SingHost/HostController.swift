@@ -423,8 +423,13 @@ public final class HostController: HostAPI {
         for r in requests {
             let key = normalizeForMatch(r.track.title) + "|" + normalizeForMatch(Self.firstArtist(r.track.artist))
             guard let song = songs.first(where: { normalizeForMatch($0.title) + "|" + normalizeForMatch(Self.firstArtist($0.artist)) == key || ($0.isrc != nil && $0.isrc == r.track.isrc) }) else { continue }
+            do {
+                try await enqueue(songID: song.id, singerIDs: r.singers.map(\.id), playNext: false, by: nil)
+            } catch {
+                // The singer's queue is full: the request waits for the next import or for the end of a song.
+                continue
+            }
             dismissRequest(r.id)
-            try? await enqueue(songID: song.id, singerIDs: r.singers.map(\.id), playNext: false, by: nil)
             Task { await server?.broadcast(.toast(.init(message: "\(song.title) is now in the library and queued"))) }
         }
     }
@@ -767,6 +772,8 @@ public final class HostController: HostAPI {
         }
         persistQueue()
         notifyUpcoming()
+        // A place just freed up: requests that had to wait may fit now.
+        if !requests.isEmpty { Task { await fulfillRequests() } }
         recap = nil
         nowPlaying = NowPlaying(entry: entry, state: .preparing, positionMs: 0, positionAt: .now, guideVocal: settings.playback.defaultGuideVocal)
         scheduleBroadcast()
@@ -1369,6 +1376,12 @@ public final class HostController: HostAPI {
 
     public func revokeAllPads() async {
         try? await database.writer.write { db in try db.execute(sql: "UPDATE pad SET revoked = 1") }
+        for pad in await server?.connectedPads() ?? [] {
+            mic.phones.revoke(pad.padID)
+            await server?.disconnect(padID: pad.padID)
+        }
+        connectedPads = []
+        scheduleBroadcast()
     }
 
     static func hashToken(_ token: String) -> String {
