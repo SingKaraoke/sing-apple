@@ -155,7 +155,7 @@ final class PhoneMicReceiver: @unchecked Sendable {
         if seq == Self.pingSeq, bytes.count >= 12 {
             let sent = bytes.dropFirst(4).reduce(UInt64(0)) { $0 << 8 | UInt64($1) }
             let rtt = Double(DispatchTime.now().uptimeNanoseconds &- sent) / 1_000_000
-            if rtt >= 0, rtt < 2000 { device.roundTrips = (device.roundTrips + [rtt]).suffix(15) }
+            if rtt >= 0, rtt < 2000 { device.roundTrips = Array((device.roundTrips + [rtt]).suffix(15)) }
             return
         }
         if seq == Self.reportSeq, bytes.count >= 8 {
