@@ -132,7 +132,8 @@ extension Color {
         let r = Double(c.red), g = Double(c.green), b = Double(c.blue)
         let top = max(r, g, b), low = min(r, g, b)
         guard top > 0.001 else { return self }
-        let limit = Swift.min(1, 0.62 / top)
+        let light = 0.2126 * r + 0.7152 * g + 0.0722 * b
+        let limit = Swift.min(1, 0.42 / Swift.max(light, 0.001))
         let rich = top - low < 0.02 ? 1 : 1.35
         func tune(_ x: Double) -> Double { max(0, top - (top - x) * rich) * limit }
         return Color(.sRGB, red: tune(r), green: tune(g), blue: tune(b))

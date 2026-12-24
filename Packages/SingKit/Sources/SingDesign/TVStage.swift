@@ -566,12 +566,18 @@ struct IdleStage: View {
                     .font(.system(size: 38 * scale, weight: .semibold))
                     .opacity(0.85)
                 ForEach(model.queuePreview.prefix(4)) { e in
-                    HStack(spacing: 16 * scale) {
-                        if let s = e.singers.first { SingerChip(s, compact: true).scaleEffect(1.7 * scale) }
-                        Text(e.song.title).fontWeight(.bold)
-                        Text(e.song.artist).opacity(0.6)
+                    HStack(spacing: 24 * scale) {
+                        cover(e.song)
+                        VStack(alignment: .leading, spacing: 4 * scale) {
+                            Text(e.song.title).font(.system(size: 34 * scale, weight: .bold))
+                            HStack(spacing: 10 * scale) {
+                                ForEach(e.singers) { s in Circle().fill(s.color).frame(width: 14 * scale, height: 14 * scale) }
+                                Text(e.singers.map(\.name).joined(separator: " & ").nilIfEmpty ?? e.song.artist)
+                            }
+                            .font(.system(size: 26 * scale, weight: .medium)).opacity(0.75)
+                        }
+                        .lineLimit(1)
                     }
-                    .font(.system(size: 30 * scale))
                 }
                 if model.settings.showLeaderboard, !model.settings.justForFun, !model.leaderboard.isEmpty {
                     LeaderboardPanel(board: model.leaderboard, scale: scale).padding(.top, 20 * scale)
@@ -594,6 +600,16 @@ struct IdleStage: View {
                 .glassEffect(.regular, in: RoundedRectangle(cornerRadius: 44 * scale))
             }
         }
+    }
+}
+
+private extension IdleStage {
+    func cover(_ song: SongSummary) -> some View {
+        Group {
+            if let art = model.artworkFor(song.id) { art.resizable().scaledToFill() } else { ArtworkPlaceholder(palette: song.paletteColors) }
+        }
+        .frame(width: 92 * scale, height: 92 * scale)
+        .clipShape(RoundedRectangle(cornerRadius: 16 * scale))
     }
 }
 
@@ -633,28 +649,55 @@ struct CountdownStage: View {
     var scale: CGFloat
 
     var body: some View {
+        HStack(spacing: 110 * scale) {
+            if let entry = model.nowPlaying.entry {
+                Group {
+                    if let a = model.artwork { a.resizable().scaledToFill() } else { ArtworkPlaceholder(palette: entry.song.paletteColors) }
+                }
+                .frame(width: 520 * scale, height: 520 * scale)
+                .clipShape(RoundedRectangle(cornerRadius: 48 * scale))
+                .shadow(color: .black.opacity(0.4), radius: 50 * scale, y: 24 * scale)
+                VStack(alignment: .leading, spacing: 18 * scale) {
+                    if !entry.singers.isEmpty {
+                        HStack(spacing: 28 * scale) {
+                            ForEach(entry.singers) { s in Text(s.name).foregroundStyle(s.color) }
+                        }
+                        .font(.system(size: 60 * scale, weight: .heavy))
+                        .lineLimit(1).minimumScaleFactor(0.5)
+                    }
+                    Text(entry.song.title).font(.system(size: 76 * scale, weight: .heavy)).lineLimit(2).minimumScaleFactor(0.6)
+                    Text(entry.song.artist).font(.system(size: 38 * scale, weight: .semibold)).opacity(0.75).lineLimit(1)
+                    count.padding(.top, 26 * scale)
+                }
+                .frame(maxWidth: 900 * scale, alignment: .leading)
+            } else {
+                count
+            }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .overlay(alignment: .bottomTrailing) {
+            if model.settings.showLeaderboard, !model.settings.justForFun, !model.leaderboard.isEmpty {
+                LeaderboardPanel(board: Array(model.leaderboard.prefix(3)), scale: scale * 0.8)
+            }
+        }
+    }
+
+    private var count: some View {
         TimelineView(.periodic(from: .now, by: 0.1)) { ctx in
             let remaining = max(0, (model.countdownEnd ?? ctx.date).timeIntervalSince(ctx.date))
-            VStack(spacing: 30 * scale) {
-                if let entry = model.nowPlaying.entry {
-                    if !entry.singers.isEmpty {
-                        Text(entry.singers.map(\.name).joined(separator: " & "))
-                            .font(.system(size: 54 * scale, weight: .heavy))
-                    }
-                    Text("\(entry.song.title) · \(entry.song.artist)")
-                        .font(.system(size: 32 * scale, weight: .semibold)).opacity(0.75)
-                }
-                Text("\(Int(ceil(remaining)))")
-                    .font(.system(size: 260 * scale, weight: .black, design: .rounded))
+            let n = Int(ceil(remaining))
+            ZStack {
+                Circle().stroke(.white.opacity(0.18), lineWidth: 10 * scale)
+                Circle().trim(from: 0, to: min(1, remaining / 3))
+                    .stroke(.white, style: StrokeStyle(lineWidth: 10 * scale, lineCap: .round))
+                    .rotationEffect(.degrees(-90))
+                    .animation(.linear(duration: 0.1), value: remaining)
+                Text("\(n)")
+                    .font(.system(size: 96 * scale, weight: .black, design: .rounded))
                     .contentTransition(.numericText(countsDown: true))
-                    .animation(.spring(response: 0.4, dampingFraction: 0.7), value: Int(ceil(remaining)))
+                    .animation(.spring(response: 0.4, dampingFraction: 0.7), value: n)
             }
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .overlay(alignment: .bottomTrailing) {
-                if model.settings.showLeaderboard, !model.settings.justForFun, !model.leaderboard.isEmpty {
-                    LeaderboardPanel(board: Array(model.leaderboard.prefix(3)), scale: scale * 0.8).padding(40 * scale)
-                }
-            }
+            .frame(width: 170 * scale, height: 170 * scale)
         }
     }
 }

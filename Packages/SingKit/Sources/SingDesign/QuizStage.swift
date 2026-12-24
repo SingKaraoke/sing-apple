@@ -189,7 +189,7 @@ struct QuizStage: View {
 
     var body: some View {
         let q = model.quiz
-        SettlingTimeline(until: busyUntil(q)) { date in
+        SettlingTimeline(until: busyUntil(q), rest: q?.timerEndsAt != nil ? 0.1 : 0.25) { date in
             let now = date.addingTimeInterval(model.clockOffset)
             ZStack {
                 QuizBackdrop(dim: dim(q, now: now), spotlights: settings.spotlights)
@@ -973,7 +973,6 @@ struct QuizBlankStage: View {
             Circle().trim(from: 0, to: left / total)
                 .stroke(left < 5 ? QuizLook.wrong : QuizLook.gold, style: StrokeStyle(lineWidth: 6 * scale, lineCap: .round))
                 .rotationEffect(.degrees(-90))
-                .animation(.linear(duration: 0.25), value: left)
             Text("\(Int(left.rounded(.up)))").font(.system(size: 30 * scale, weight: .bold, design: .rounded)).monospacedDigit()
         }
         .frame(width: 90 * scale, height: 90 * scale)

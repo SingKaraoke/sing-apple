@@ -25,13 +25,18 @@ public struct QuizCelebration: View {
             let t = max(0, tl.date.addingTimeInterval(clockOffset).timeIntervalSince(start))
             let all = colors + Self.festive
             let a = ScoreShow.easeOut(t / 0.8) * intensity
-            ZStack {
-                glows(t, all).opacity(a)
-                rays(t, all).opacity(0.55 * a)
-                rings(t, all).opacity(a)
-                sparks(t, all).opacity(a)
-            }
-            .drawingGroup()
+            // Laid over a clear screen-sized view: the floor of rays is larger than the TV and would push the scores off it.
+            Color.clear
+                .overlay {
+                    ZStack {
+                        glows(t, all).opacity(a)
+                        rays(t, all).opacity(0.55 * a)
+                        rings(t, all).opacity(a)
+                    }
+                }
+                .overlay { sparks(t, all).opacity(a) }
+                .clipped()
+                .drawingGroup()
         }
         .allowsHitTesting(false)
         .ignoresSafeArea()
