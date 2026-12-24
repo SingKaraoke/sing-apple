@@ -160,6 +160,13 @@ public actor SeparationQueue {
         return nil
     }
 
+    /// The song left the library: it is no longer worth preparing.
+    public func forget(_ id: SongID) {
+        urgent.removeAll { $0 == id }
+        background.removeAll { $0 == id }
+        gate.urgentWaiting = !urgent.isEmpty
+    }
+
     /// Nothing is being separated or waiting to be.
     public var isIdle: Bool { !running && urgent.isEmpty && background.isEmpty }
 
@@ -220,6 +227,12 @@ public actor SeparationQueue {
                 try FileManager.default.createDirectory(at: paths.songCache(song.audioHash), withIntermediateDirectories: true)
                 try vocals.write(to: paths.vocals(song.audioHash))
                 try instrumental.write(to: paths.instrumental(song.audioHash))
+            }
+            guard try await library.song(id) != nil else {
+                // Removed while it was being prepared.
+                try? FileManager.default.removeItem(at: paths.songCache(song.audioHash))
+                onProgress?(id, 0, .new)
+                return
             }
             onProgress?(id, 0.7, .processing)
             await postProcess?(id)

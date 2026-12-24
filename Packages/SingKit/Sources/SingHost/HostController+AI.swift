@@ -130,7 +130,7 @@ extension HostController {
         let cats = r.categories.map { "\($0.name) \($0.value)" }.joined(separator: ", ")
         let prompt = "Karaoke performance of \(r.songTitle) by \(r.artist), sung by \(r.singers.map(\.name).joined(separator: " and ")). Score \(total)/100. \(cats)."
         Task {
-            let session = LanguageModelSession(instructions: "You are a warm, witty karaoke host. Never mock the singer.")
+            let session = LanguageModelSession(instructions: "You are a warm, witty karaoke host. Never mock the singer. " + (Locale.preferredLanguages.first?.hasPrefix("fr") == true ? "Write the title and the comment in French." : "Write in English."))
             guard let c = try? await session.respond(to: prompt, generating: Commentary.self).content, lastResult?.entryID == entryID else { return }
             lastResult?.title = c.title
             lastResult?.comment = c.comment

@@ -236,6 +236,8 @@ public struct QueueSettings: Codable, Sendable, Hashable {
     public var guestsCanQueue = true
     public var guestsCanRemoveOwn = true
     public var maxQueuedPerSinger = 0
+    /// A song that is still being prepared lets a ready one go first, then keeps its place at the top.
+    public var readyFirst = true
 
     public init() {}
 
@@ -248,6 +250,7 @@ public struct QueueSettings: Codable, Sendable, Hashable {
         guestsCanQueue = v(.guestsCanQueue, d.guestsCanQueue)
         guestsCanRemoveOwn = v(.guestsCanRemoveOwn, d.guestsCanRemoveOwn)
         maxQueuedPerSinger = v(.maxQueuedPerSinger, d.maxQueuedPerSinger)
+        readyFirst = v(.readyFirst, d.readyFirst)
     }
 }
 

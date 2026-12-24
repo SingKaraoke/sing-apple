@@ -27,6 +27,8 @@ public struct SongRecord: Codable, Sendable, Hashable, FetchableRecord, MutableP
     public var pinned: Bool = false
     public var addedAt: Date = .now
     public var lastPlayedAt: Date?
+    /// Someone corrected the title or the artist: the file's own tags no longer replace them.
+    public var edited: Bool = false
 
     public init(title: String, artist: String, album: String? = nil, durationMs: Int, year: Int? = nil, genre: String? = nil, language: String? = nil, isrc: String? = nil, filePath: String, audioHash: String) {
         self.title = title

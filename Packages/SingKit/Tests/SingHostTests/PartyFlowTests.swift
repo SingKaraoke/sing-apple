@@ -157,3 +157,60 @@ extension PartyFlowTests {
         #expect(h.queue.entries.map(\.song.id) == [wanted.id])
     }
 }
+
+extension PartyFlowTests {
+    @Test func aReadySongGoesFirstAndTheOtherKeepsItsPlace() async throws {
+        let h = try await makePartyHost()
+        // A separation model exists as far as the host knows, so songs that are not ready must wait.
+        try FileManager.default.createDirectory(at: h.paths.models.appendingPathComponent("htdemucs.mlmodelc"), withIntermediateDirectories: true)
+        try await h.library.update(h.songs[1].id) { $0.readiness = .ready }
+        await h.reloadLibrary()
+        let slow = try #require(h.songs.first { $0.readiness != .ready }), ready = try #require(h.songs.first { $0.readiness == .ready })
+        h.queue = QueueModel(entries: [entry(slow), entry(ready)])
+        #expect(h.takeNext()?.song.id == ready.id)
+        #expect(h.queue.entries.map(\.song.id) == [slow.id])
+        #expect(h.takeNext()?.song.id == slow.id)
+        h.settings.queue.readyFirst = false
+        h.queue = QueueModel(entries: [entry(slow), entry(ready)])
+        #expect(h.takeNext()?.song.id == slow.id)
+    }
+
+    @Test func aSongCanBeCorrectedAndRemoved() async throws {
+        let h = try await makePartyHost()
+        h.mode = .quiz
+        let id = h.songs[0].id
+        try await h.enqueue(songID: id, singerIDs: [], playNext: false, by: nil)
+        try await h.editSong(id, SongInfo(title: "  La Bohème ", artist: "Charles Aznavour", year: 1965), by: "test")
+        #expect(h.queue.entries.first?.song.title == "La Bohème")
+        #expect(await h.searchLibrary("boheme") == [id])
+        await #expect(throws: ErrorBody.self) { try await h.editSong(id, SongInfo(title: " ", artist: "x"), by: "test") }
+        let file = URL(fileURLWithPath: try #require(await h.library.song(id)).filePath)
+        try await h.removeSong(id, by: "test")
+        #expect(h.queue.entries.isEmpty)
+        #expect(h.songs.count == 2)
+        #expect(FileManager.default.fileExists(atPath: file.path))
+        // The watched folder leaves it out; someone adding it by hand gets it back.
+        await h.importFiles([file], automatic: true)
+        #expect(h.songs.count == 2)
+        await h.importFiles([file])
+        #expect(h.songs.count == 3)
+    }
+
+    @Test func theSoundCheckListensAndAnswers() async throws {
+        let h = try await makePartyHost(songs: 1)
+        let r = try await h.soundCheck(listenFor: 0.2)
+        #expect(r.mics.isEmpty)
+        #expect(h.soundCheckStep == nil)
+        h.nowPlaying = NowPlaying(entry: entry(h.songs[0]), state: .playing)
+        await #expect(throws: ErrorBody.self) { try await h.soundCheck(listenFor: 0.1) }
+    }
+
+    @Test func onlyAHostEndsTheParty() async throws {
+        let h = try await makePartyHost(songs: 1)
+        await h.startSession()
+        await #expect(throws: QueueError.self) { try await h.handle(.endParty, from: PadIdentity(padID: "g", name: "G", role: .guest)) }
+        #expect(h.session != nil)
+        try await h.handle(.endParty, from: PadIdentity(padID: "h", name: "H", role: .host))
+        #expect(h.session == nil)
+    }
+}

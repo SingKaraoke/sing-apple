@@ -38,13 +38,14 @@ public final class LibraryStore: Sendable {
         return out.sorted { $0.path < $1.path }
     }
 
-    public func importFiles(_ urls: [URL], progress: (@Sendable (Int, Int) -> Void)? = nil) async -> ImportResult {
+    /// `except`: songs someone removed on purpose, by audio hash; a folder being watched must not bring them back.
+    public func importFiles(_ urls: [URL], except: Set<String> = [], progress: (@Sendable (Int, Int) -> Void)? = nil) async -> ImportResult {
         var result = ImportResult()
         let files = Self.audioFiles(in: urls)
         for (i, file) in files.enumerated() {
             progress?(i, files.count)
             do {
-                switch try await importFile(file) {
+                switch try await importFile(file, except: except) {
                 case .added: result.added += 1
                 case .updated: result.updated += 1
                 case .unchanged: result.skipped += 1
@@ -60,13 +61,14 @@ public final class LibraryStore: Sendable {
     public enum ImportOutcome: Sendable { case added, updated, unchanged }
 
     @discardableResult
-    public func importFile(_ url: URL) async throws -> ImportOutcome {
+    public func importFile(_ url: URL, except: Set<String> = []) async throws -> ImportOutcome {
         if let existing = try await db.writer.read({ try SongRecord.filter(Column("filePath") == url.path).fetchOne($0) }),
            !existing.missing, FileManager.default.fileExists(atPath: existing.filePath) {
             return .unchanged
         }
         let meta = try await AudioMetadataReader.read(url)
         let hash = try AudioHasher.hash(url)
+        if except.contains(hash) { return .unchanged }
         try paths.ensure()
         let cacheDir = paths.songCache(hash)
         try FileManager.default.createDirectory(at: cacheDir, withIntermediateDirectories: true)
@@ -88,9 +90,11 @@ public final class LibraryStore: Sendable {
             if var song = try SongRecord.filter(Column("audioHash") == hash).fetchOne(db) {
                 song.filePath = url.path
                 song.missing = false
-                song.title = meta.title ?? song.title
-                song.artist = meta.artist ?? song.artist
-                song.album = meta.album ?? song.album
+                if !song.edited {
+                    song.title = meta.title ?? song.title
+                    song.artist = meta.artist ?? song.artist
+                    song.album = meta.album ?? song.album
+                }
                 song.isrc = meta.isrc ?? song.isrc
                 song.hasArtwork = meta.artwork != nil || song.hasArtwork
                 song.palette = paletteJSON ?? song.palette

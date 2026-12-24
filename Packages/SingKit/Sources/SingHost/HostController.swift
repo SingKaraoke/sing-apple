@@ -56,7 +56,7 @@ public final class HostController: HostAPI {
     public internal(set) var lastResult: PerformanceResult?
     public private(set) var singers: [Singer] = []
     public internal(set) var session: SessionInfo?
-    public private(set) var preparing: [SongID: Double] = [:]
+    public internal(set) var preparing: [SongID: Double] = [:]
     public internal(set) var connectedPads: [PadIdentity] = []
     public private(set) var importProgress: (done: Int, total: Int)?
     public internal(set) var lastError: String?
@@ -74,6 +74,10 @@ public final class HostController: HostAPI {
     @ObservationIgnored var lastActivity = Date.now
     /// Counts song changes: loading that finishes after another song was asked for is dropped.
     @ObservationIgnored var playGeneration = 0
+    /// Set by the app: the TV window is on a screen.
+    @ObservationIgnored public var tvVisible = false
+    /// What people are asked to do during the sound check; nil when none runs.
+    public internal(set) var soundCheckStep: SoundCheckStep?
     @ObservationIgnored var pausedAt: Date?
     /// How many songs away each queued entry was last told it is.
     @ObservationIgnored var toldUpcoming: [String: Int] = [:]
@@ -372,9 +376,10 @@ public final class HostController: HostAPI {
         if art != artworkFiles { artworkFiles = art }
     }
 
-    public func importFiles(_ urls: [URL]) async {
+    /// `automatic`: found in the watched folder, so songs removed on purpose stay out. Adding one by hand brings it back.
+    public func importFiles(_ urls: [URL], automatic: Bool = false) async {
         importProgress = (0, 0)
-        let result = await library.importFiles(urls) { done, total in
+        let result = await library.importFiles(urls, except: automatic ? await removedSongs() : []) { done, total in
             Task { @MainActor in self.importProgress = (done, total) }
         }
         importProgress = nil
@@ -415,7 +420,7 @@ public final class HostController: HostAPI {
                 }.value
                 guard !settled.isEmpty else { continue }
                 for f in settled { self.knownWatchFiles.insert(f.path) }
-                await self.importFiles(settled)
+                await self.importFiles(settled, automatic: true)
             }
         }
     }
@@ -648,7 +653,28 @@ public final class HostController: HostAPI {
         persistQueue()
         scheduleBroadcast()
         notifyUpcoming()
-        if nowPlaying.state == .idle || nowPlaying.state == .finished { await self.playNext() }
+        if nowPlaying.state == .idle || nowPlaying.state == .finished { await self.playNext() } else { await letReadySongPass() }
+    }
+
+    /// Whether this song can start now, without waiting for its preparation.
+    func canStart(_ e: QueueEntry) -> Bool {
+        settings.playback.playOriginalWhenNotReady || !modelAvailable || songs.first { $0.id == e.song.id }?.readiness == .ready
+    }
+
+    /// The stage waits on a song being prepared and a ready one has just been queued: it goes first.
+    func letReadySongPass() async {
+        guard settings.queue.readyFirst, nowPlaying.state == .preparing, let waiting = nowPlaying.entry, startingEntry != waiting.id,
+              !canStart(waiting), queue.entries.contains(where: canStart) else { return }
+        try? queue.add(waiting, playNext: true)
+        await playNext()
+    }
+
+    /// The next song to sing: the first of the queue, or the first ready one while the first is being prepared.
+    func takeNext() -> QueueEntry? {
+        guard settings.queue.readyFirst, let first = queue.entries.first, !canStart(first), let ready = queue.entries.first(where: canStart),
+              let entry = try? queue.remove(ready.id) else { return queue.popNext() }
+        Task { await server?.broadcast(.toast(.init(message: "\(first.song.title) is still being prepared: \(entry.song.title) goes first"))) }
+        return entry
     }
 
     public func removeFromQueue(_ id: String, by pad: PadIdentity?) throws {
@@ -771,7 +797,7 @@ public final class HostController: HostAPI {
             _ = await autoFillIfNeeded()
             guard generation == playGeneration else { return }
         }
-        guard let entry = queue.popNext() else {
+        guard let entry = takeNext() else {
             nowPlaying = NowPlaying(state: .idle, guideVocal: settings.playback.defaultGuideVocal)
             persistQueue()
             scheduleBroadcast()
@@ -1670,6 +1696,10 @@ public final class HostController: HostAPI {
         case .setMicPreset(let p):
             guard live, MicPreset(rawValue: p) != nil else { throw QueueError.notAllowed }
             settings.playback.micPreset = p
+        case .endParty:
+            guard host else { throw QueueError.notAllowed }
+            audit(pad.name, "ended the party")
+            await endSession()
         case .deviceStatus(let b):
             recordStatus(pad, battery: b)
         case .ping, .auth:

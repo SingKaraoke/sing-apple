@@ -36,6 +36,9 @@ public protocol HostAPI: AnyObject, Sendable {
     func revokePad(_ id: String) async
     func applyOwnerSettings(_ s: SingSettings, base: SingSettings?) async
     func padLeft(_ pad: PadIdentity) async
+    func editSong(_ id: SongID, _ info: SongInfo, by who: String) async throws
+    func removeSong(_ id: SongID, by who: String) async throws
+    func soundCheck() async throws -> SoundCheck
     func setPinned(_ id: SongID, _ pinned: Bool) async
     func recordings(singerID: SingerID?) async -> [RecordingInfo]
     func recordingAudio(id: Int64) async -> Data?
@@ -324,6 +327,17 @@ public final class SingServer: Sendable {
             case ("DELETE", ["mic", "phone"]):
                 await api.stopPhoneMic(pad: pad)
                 return json(["ok": true])
+            case ("PUT", let p) where p.count == 3 && p[0] == "songs" && p[2] == "info":
+                guard pad.role == .host, let id = Int64(p[1]) else { return error(403, "rejected", "Only the host can do that.") }
+                try await api.editSong(id, try SingProtocol.decoder().decode(SongInfo.self, from: req.body), by: pad.name)
+                return json(["ok": true])
+            case ("DELETE", let p) where p.count == 2 && p[0] == "songs":
+                guard pad.role == .host, let id = Int64(p[1]) else { return error(403, "rejected", "Only the host can do that.") }
+                try await api.removeSong(id, by: pad.name)
+                return json(["ok": true])
+            case ("POST", ["soundcheck"]):
+                guard pad.role == .host else { return error(403, "rejected", "Only the host can do that.") }
+                return json(try await api.soundCheck())
             case ("DELETE", ["pad"]):
                 await api.padLeft(pad)
                 return json(["ok": true])

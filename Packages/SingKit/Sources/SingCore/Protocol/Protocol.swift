@@ -322,6 +322,8 @@ public enum ClientMessage: Sendable {
     /// Battery level from 0 to 1, sent by pads now and then.
     case deviceStatus(battery: Double?)
     case ping
+    /// Ends tonight's party: the TV shows its summary.
+    case endParty
     case setMode(AppMode)
     case quizStart(QuizSetup)
     case quizResume
@@ -401,6 +403,7 @@ extension ClientMessage: Codable {
         case "setLoop": self = .setLoop(try c.decode(Loop.self, forKey: .data))
         case "deviceStatus": self = .deviceStatus(battery: try c.decode(Status.self, forKey: .data).battery)
         case "ping": self = .ping
+        case "endParty": self = .endParty
         case "setMode": self = .setMode(try c.decode(Quiz.Mode.self, forKey: .data).mode)
         case "quizStart": self = .quizStart(try c.decode(QuizSetup.self, forKey: .data))
         case "quizResume": self = .quizResume
@@ -439,6 +442,7 @@ extension ClientMessage: Codable {
         case .setLoop(let v): try c.encode("setLoop", forKey: .type); try c.encode(v, forKey: .data)
         case .deviceStatus(let b): try c.encode("deviceStatus", forKey: .type); try c.encode(Status(battery: b), forKey: .data)
         case .ping: try c.encode("ping", forKey: .type)
+        case .endParty: try c.encode("endParty", forKey: .type)
         case .setMode(let m): try c.encode("setMode", forKey: .type); try c.encode(Quiz.Mode(mode: m), forKey: .data)
         case .quizStart(let v): try c.encode("quizStart", forKey: .type); try c.encode(v, forKey: .data)
         case .quizResume: try c.encode("quizResume", forKey: .type); try c.encode(Quiz.Empty(), forKey: .data)
@@ -492,5 +496,59 @@ public struct MicStatus: Codable, Sendable, Hashable {
         self.deviceName = deviceName
         self.level = level
         self.message = message
+    }
+}
+
+/// What a host may correct on a song of the library.
+public struct SongInfo: Codable, Sendable, Hashable {
+    public var title: String
+    public var artist: String
+    public var album: String?
+    public var year: Int?
+    public var genre: String?
+
+    public init(title: String, artist: String, album: String? = nil, year: Int? = nil, genre: String? = nil) {
+        self.title = title
+        self.artist = artist
+        self.album = album
+        self.year = year
+        self.genre = genre
+    }
+}
+
+/// One look at everything before the party: the speakers, the TV and every mic.
+public struct SoundCheck: Codable, Sendable, Hashable {
+    public struct Mic: Codable, Sendable, Hashable, Identifiable {
+        /// The mic source id ("input-0", "phone-<padID>").
+        public var id: String
+        public var name: String
+        /// Someone was heard speaking into it.
+        public var heard: Bool
+        /// The loudest moment, 0 to 1.
+        public var level: Float
+        /// Why it cannot work, when the Mac knows.
+        public var problem: String?
+
+        public init(id: String, name: String, heard: Bool, level: Float, problem: String? = nil) {
+            self.id = id
+            self.name = name
+            self.heard = heard
+            self.level = level
+            self.problem = problem
+        }
+    }
+    public var outputName: String?
+    /// "hdmi", "bluetooth", "airplay", "usb", "builtin" or "other".
+    public var outputKind: String?
+    public var musicVolume: Double
+    public var tvOn: Bool
+    public var mics: [Mic]
+
+    public init(outputName: String?, outputKind: String?, musicVolume: Double, tvOn: Bool, mics: [Mic]) {
+        self.outputName = outputName
+        self.outputKind = outputKind
+        self.musicVolume = musicVolume
+        self.tvOn = tvOn
+        self.mics = mics
     }
 }

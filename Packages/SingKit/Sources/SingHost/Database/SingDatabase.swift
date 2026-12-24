@@ -215,6 +215,9 @@ public final class SingDatabase: Sendable {
         m.registerMigration("v6-pad-device") { db in
             try db.alter(table: "pad") { t in t.add(column: "deviceId", .text) }
         }
+        m.registerMigration("v7-library-edits") { db in
+            try db.alter(table: "song") { t in t.add(column: "edited", .boolean).notNull().defaults(to: false) }
+        }
         return m
     }
 }

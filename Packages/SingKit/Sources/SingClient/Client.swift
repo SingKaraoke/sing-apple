@@ -106,6 +106,9 @@ public struct SingAPIClient: Sendable {
     public func updateOwnerSettings(_ s: SingSettings, base: SingSettings? = nil) async throws -> SingSettings {
         try await send("v1/owner/settings", method: "PUT", body: OwnerSettingsUpdate(settings: s, base: base))
     }
+    public func editSong(_ id: SongID, _ info: SongInfo) async throws { let _: [String: Bool] = try await send("v1/songs/\(id)/info", method: "PUT", body: info) }
+    public func removeSong(_ id: SongID) async throws { let _: [String: Bool] = try await send("v1/songs/\(id)", method: "DELETE", body: [String: String]()) }
+    public func soundCheck() async throws -> SoundCheck { try await send("v1/soundcheck", method: "POST", body: [String: String]()) }
     /// This device leaves: its own pairing ends on the Mac.
     public func unpairSelf() async throws { let _: [String: Bool] = try await send("v1/pad", method: "DELETE", body: [String: String]()) }
     public func unpair(padID: String) async throws {
