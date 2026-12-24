@@ -85,20 +85,26 @@ public struct SingerScore: Codable, Sendable, Hashable, Identifiable {
 
 /// Collects mic pitch frames during a song and turns them into a score against the reference melody.
 public struct ScoreKeeper: Sendable {
-    struct Frame { var time: Double; var midi: Float?; var level: Float }
+    struct Frame { var time: Double; var midi: Float?; var level: Float; var shift: Float = 0 }
     private var frames: [Frame] = []
 
     public init() {}
 
-    public mutating func add(time: TimeInterval, sungMidi: Float?, level: Float) {
-        frames.append(Frame(time: time, midi: sungMidi, level: level))
+    /// `sungMidi` is in the song's own key; `shift` is how far the song is transposed, so the real voice is the sum.
+    public mutating func add(time: TimeInterval, sungMidi: Float?, level: Float, shift: Float = 0) {
+        frames.append(Frame(time: time, midi: sungMidi, level: level, shift: shift))
+    }
+
+    /// Going back in the song: what was sung after that point is sung again, so it no longer counts.
+    public mutating func rewind(to time: TimeInterval) {
+        frames.removeAll { $0.time >= time }
     }
 
     public var voicedCount: Int { frames.filter { $0.midi != nil }.count }
 
-    /// The middle 80% of the notes actually sung, as a comfortable range.
+    /// The middle 80% of the notes the voice really reached, transposition included, as a comfortable range.
     public var sungRange: (low: Double, high: Double)? {
-        let m = frames.compactMap(\.midi).sorted()
+        let m = frames.compactMap { f in f.midi.map { $0 + f.shift } }.sorted()
         guard m.count >= 60 else { return nil }
         return (Double(m[m.count / 10]), Double(m[m.count * 9 / 10]))
     }

@@ -30,14 +30,18 @@ extension HostController {
         songPrefs = Dictionary(uniqueKeysWithValues: decoded.compactMap { k, v in SongID(k).map { ($0, v) } })
     }
 
-    func rememberSongPrefs() {
+    /// Only what was just changed: the key may come from the singer's own preference, which is not the song's.
+    func rememberSongPrefs(key: Int? = nil, tempo: Double? = nil) {
         guard let id = nowPlaying.entry?.song.id else { return }
-        let p = SongPrefs(keyShift: playback.keyShift, tempo: playback.tempo, hiddenInFamilyMode: songPrefs[id]?.hiddenInFamilyMode ?? false)
+        var p = songPrefs[id] ?? SongPrefs()
+        if let key { p.keyShift = key }
+        if let tempo { p.tempo = tempo }
         songPrefs[id] = p == SongPrefs() ? nil : p
         saveSongPrefs()
     }
 
-    func saveSongPrefs() {        let map = Dictionary(uniqueKeysWithValues: songPrefs.map { (String($0.key), $0.value) })
+    func saveSongPrefs() {
+        let map = Dictionary(uniqueKeysWithValues: songPrefs.map { (String($0.key), $0.value) })
         let json = String(decoding: (try? JSONEncoder().encode(map)) ?? Data("{}".utf8), as: UTF8.self)
         Task { try? await database.writer.write { db in try SettingRecord(key: "songPrefs", json: json).save(db) } }
     }

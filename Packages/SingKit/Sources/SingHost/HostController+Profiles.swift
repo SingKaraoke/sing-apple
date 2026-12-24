@@ -75,9 +75,14 @@ extension HostController {
         singerUnlocks[id, default: []].insert(pad.padID)
     }
 
+    /// What this singer sang into their own device, or what the room's mic heard.
+    private func ownKeeper(_ s: Singer) -> ScoreKeeper {
+        mic.phones.devices.first { $0.singerID == s.id }.flatMap { phoneKeepers[$0.padID] }.flatMap { $0.voicedCount >= 30 ? $0 : nil } ?? scoreKeeper
+    }
+
     /// Adds what was just sung to the singer's learned range.
     func learnRange(_ singers: [Singer]) async {
-        guard singers.count == 1, let s = singers.first, let r = scoreKeeper.sungRange, var rec = await singerRecord(s.id) else { return }
+        guard singers.count == 1, let s = singers.first, let r = ownKeeper(s).sungRange, var rec = await singerRecord(s.id) else { return }
         var p = rec.singer.prefs ?? SingerPrefs()
         let k = 0.3
         p.rangeLow = p.rangeLow.map { $0 * (1 - k) + r.low * k } ?? r.low
@@ -120,6 +125,7 @@ extension HostController {
         }
         if !songHasGuide, let g = p.guideVocal { playback.guideVocal = g; nowPlaying.guideVocal = g }
         mic.preset = p.micPreset.flatMap(MicPreset.init(rawValue:)) ?? MicPreset(rawValue: settings.playback.micPreset) ?? .hall
+        // "Key for my songs" gives way to a key someone chose for this very song.
         if p.keyOffset != 0, nowPlaying.keyShift == 0 {
             let k = max(-6, min(6, p.keyOffset))
             playback.keyShift = k

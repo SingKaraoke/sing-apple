@@ -77,14 +77,14 @@ extension HostController {
             guard !plays.isEmpty else { return nil }
             let minutes = plays.reduce(0.0) { $0 + Double(($1["durationMs"] as Int?) ?? 0) / 60000 * (($1["percentCompleted"] as Double?) ?? 1) }
             let bySinger = try Row.fetchAll(db, sql: """
-                SELECT ps.singerId sid, COUNT(*) n, MAX(p.score) best FROM play p JOIN playSinger ps ON ps.playId = p.id
+                SELECT ps.singerId sid, COUNT(*) n, MAX(COALESCE(ps.score, p.score)) best FROM play p JOIN playSinger ps ON ps.playId = p.id
                 WHERE p.sessionId = ? AND p.skipped = 0 GROUP BY ps.singerId ORDER BY n DESC
                 """, arguments: [sessionID])
             func singer(_ id: Int64?) -> Singer? { singers.first { $0.id == id } }
             let top = bySinger.first.flatMap { r in singer(r["sid"]).map { RankedName(name: $0.name, count: r["n"], colorHex: $0.colorHex) } }
             let bestRow = try Row.fetchOne(db, sql: """
-                SELECT ps.singerId sid, p.score, s.title FROM play p JOIN playSinger ps ON ps.playId = p.id LEFT JOIN song s ON s.id = p.songId
-                WHERE p.sessionId = ? AND p.score IS NOT NULL ORDER BY p.score DESC LIMIT 1
+                SELECT ps.singerId sid, COALESCE(ps.score, p.score) score, s.title FROM play p JOIN playSinger ps ON ps.playId = p.id LEFT JOIN song s ON s.id = p.songId
+                WHERE p.sessionId = ? AND p.score IS NOT NULL ORDER BY COALESCE(ps.score, p.score) DESC LIMIT 1
                 """, arguments: [sessionID])
             let best = bestRow.flatMap { r in singer(r["sid"]).map { RankedName(name: $0.name, count: Int((r["score"] as Double?) ?? 0), colorHex: $0.colorHex) } }
             var artists: [String: Int] = [:]

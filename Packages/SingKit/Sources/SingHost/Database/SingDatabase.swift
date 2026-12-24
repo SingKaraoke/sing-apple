@@ -208,6 +208,10 @@ public final class SingDatabase: Sendable {
                 t.column("at", .datetime).notNull()
             }
         }
+        m.registerMigration("v5-singer-scores") { db in
+            // Each singer's own result in a duet or a battle; empty when the song only has one shared score.
+            try db.alter(table: "playSinger") { t in t.add(column: "score", .double) }
+        }
         return m
     }
 }

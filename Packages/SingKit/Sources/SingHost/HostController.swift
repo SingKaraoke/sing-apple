@@ -573,15 +573,15 @@ public final class HostController: HostAPI {
         playback.fade = cf > 0 ? max(0, min(1, min(playback.position / cf, (playback.duration - playback.position) / cf))) : 1
         let shift = Float(playback.keyShift)
         let sungNow = mic.livePitch.midi ?? phonePitch
-        scoreKeeper.add(time: t, sungMidi: sungNow.map { $0 - shift }, level: mic.level)
+        scoreKeeper.add(time: t, sungMidi: sungNow.map { $0 - shift }, level: mic.level, shift: shift)
         if mic.channelCount > 1 {
             let levels = mic.channelLevels
-            for c in 0..<mic.channelCount { channelKeepers[c].add(time: t, sungMidi: mic.channelPitch[c].midi.map { $0 - shift }, level: levels[c]) }
+            for c in 0..<mic.channelCount { channelKeepers[c].add(time: t, sungMidi: mic.channelPitch[c].midi.map { $0 - shift }, level: levels[c], shift: shift) }
         }
         let streaming = Set(mic.phones.activeDevices.map(\.padID))
         for d in mic.phones.devices {
             let on = streaming.contains(d.padID)
-            phoneKeepers[d.padID, default: ScoreKeeper()].add(time: t, sungMidi: on ? d.pitch.midi.map { $0 - shift } : nil, level: on ? d.meter.value : 0)
+            phoneKeepers[d.padID, default: ScoreKeeper()].add(time: t, sungMidi: on ? d.pitch.midi.map { $0 - shift } : nil, level: on ? d.meter.value : 0, shift: shift)
         }
         correctPitch(target: pitchTrack?.target(at: t).map { $0 + shift })
         sampleVoices(at: t, shift: shift)
@@ -823,12 +823,13 @@ public final class HostController: HostAPI {
         Task { await refreshTVTranslation() }
         playback.guideVocal = record.defaultGuideVocal ?? settings.playback.defaultGuideVocal
         nowPlaying.guideVocal = playback.guideVocal
-        applySingerPrefs(entry, songHasGuide: record.defaultGuideVocal != nil)
         let prefs = songPrefs[record.id ?? 0] ?? SongPrefs()
         playback.keyShift = prefs.keyShift
         playback.tempo = prefs.tempo
         nowPlaying.keyShift = prefs.keyShift
         nowPlaying.tempo = prefs.tempo
+        applySingerPrefs(entry, songHasGuide: record.defaultGuideVocal != nil)
+        usedLoop = false
         let gain = settings.playback.normalizeLoudness ? await loudnessGain(record, stems: ready) : 1
         guard generation == playGeneration else { return }
         playback.normalization = gain
@@ -892,15 +893,29 @@ public final class HostController: HostAPI {
     }
 
     public func restart() {
-        guard nowPlaying.entry != nil else { return }
+        guard let entry = nowPlaying.entry, [.playing, .paused, .finished].contains(nowPlaying.state) else { return }
+        let again = nowPlaying.state == .finished
         discardTake()
         try? playback.play(from: 0)
         nowPlaying.state = .playing
+        if !isReplaying {
+            // A fresh performance: its own score, its own recording and, after the results, its own line in the history.
+            usedLoop = nowPlaying.loopStartMs != nil
+            resetLiveScore()
+            if again { lastResult = nil; beginPlay(entry) }
+            startTake(entry)
+            startMeters()
+        }
         syncPosition()
         scheduleBroadcast()
     }
 
     public func seek(to seconds: Double) {
+        if seconds < playback.position {
+            scoreKeeper.rewind(to: seconds)
+            for i in channelKeepers.indices { channelKeepers[i].rewind(to: seconds) }
+            for id in phoneKeepers.keys { phoneKeepers[id]?.rewind(to: seconds) }
+        }
         try? playback.seek(to: seconds)
         syncPosition()
         scheduleBroadcast()
@@ -923,7 +938,7 @@ public final class HostController: HostAPI {
         let k = max(-6, min(6, semitones))
         playback.keyShift = k
         nowPlaying.keyShift = k
-        rememberSongPrefs()
+        rememberSongPrefs(key: k)
         scheduleBroadcast()
     }
 
@@ -932,7 +947,7 @@ public final class HostController: HostAPI {
         if nowPlaying.state == .playing { syncPosition() }
         playback.tempo = v
         nowPlaying.tempo = v
-        rememberSongPrefs()
+        rememberSongPrefs(tempo: v)
         scheduleBroadcast()
     }
 
@@ -960,6 +975,9 @@ public final class HostController: HostAPI {
         let scored = scoreKeeper.result(track: pitchTrack, upTo: playback.duration, tolerance: scoreTolerance)
         nowPlaying.state = .finished
         pitchTask?.cancel()
+        // What the room sees is also what is saved, before a singer's wish to hide it.
+        var shown = scored?.total
+        var own: [SingerID: Int] = [:]
         if let entry {
             let cats = scored?.categories ?? []
             let total = scored?.total
@@ -982,10 +1000,20 @@ public final class HostController: HostAPI {
                     let average = details.map(\.total).reduce(0, +) / details.count
                     lastResult?.total = average
                     lastResult?.grade = ScoreKeeper.grade(average)
+                } else if entry.singers.count == 1, let solo = details.first, solo.singerID == entry.singers[0].id {
+                    // Alone with their own mic: that mic heard them better than the one in the room.
+                    lastResult?.total = solo.total
+                    lastResult?.grade = solo.grade
+                    lastResult?.title = solo.title
+                    lastResult?.comment = solo.comment
+                    lastResult?.categories = solo.categories
                 }
             }
+            shown = lastResult?.total
+            own = Self.ownScores(entry, lastResult)
             if entry.battle == true, let parts = lastResult?.perSinger, let win = parts.max(by: { $0.count < $1.count }) {
-                lastResult?.title = "\(win.name) wins the battle!"
+                let tie = parts.filter { $0.count == win.count }.count > 1
+                lastResult?.title = tie ? "It's a tie!" : "\(win.name) wins the battle!"
             }
             if usedLoop {
                 lastResult?.comment = "Practice run: not saved to the stats."
@@ -1005,7 +1033,7 @@ public final class HostController: HostAPI {
         }
         if usedLoop { discardTake() }
         finishTake(playID: currentPlay?.id, score: scored?.total)
-        finishCurrentPlay(skipped: skipped, score: usedLoop ? nil : scored.map { Double($0.total) })
+        finishCurrentPlay(skipped: skipped, score: usedLoop ? nil : shown.map(Double.init), own: usedLoop ? [:] : own)
         usedLoop = false
         scheduleBroadcast()
         quizSwitchAfterSongIfPending()
@@ -1030,6 +1058,16 @@ public final class HostController: HostAPI {
         }
     }
 
+    /// Each queued singer's own score, when the song gave one.
+    static func ownScores(_ entry: QueueEntry, _ r: PerformanceResult?) -> [SingerID: Int] {
+        var out: [SingerID: Int] = [:]
+        for s in entry.singers {
+            if let d = r?.details?.first(where: { $0.singerID == s.id }) { out[s.id] = d.total }
+            else if let p = r?.perSinger?.first(where: { $0.name == s.name }) { out[s.id] = p.count }
+        }
+        return out
+    }
+
     static func comment(_ total: Int, _ cats: [ScoreCategory]) -> String {
         let worst = cats.min { $0.value < $1.value }
         switch total {
@@ -1044,7 +1082,7 @@ public final class HostController: HostAPI {
         let sid = session?.id
         return try await database.writer.read { db in
             try Row.fetchAll(db, sql: """
-                SELECT si.name name, si.colorHex color, MAX(p.score) best FROM play p
+                SELECT si.name name, si.colorHex color, MAX(COALESCE(ps.score, p.score)) best FROM play p
                 JOIN playSinger ps ON ps.playId = p.id JOIN singer si ON si.id = ps.singerId
                 WHERE p.score IS NOT NULL AND (? IS NULL OR p.sessionId = ?) AND COALESCE(si.prefs, '') NOT LIKE '%"hideFromLeaderboard":true%'
                 GROUP BY si.id ORDER BY best DESC LIMIT 5
@@ -1125,7 +1163,7 @@ public final class HostController: HostAPI {
         }
     }
 
-    func finishCurrentPlay(skipped: Bool, score: Double? = nil) {
+    func finishCurrentPlay(skipped: Bool, score: Double? = nil, own: [SingerID: Int] = [:]) {
         guard var play = currentPlay else { return }
         play.score = score
         play.keyShift = playback.keyShift
@@ -1137,7 +1175,12 @@ public final class HostController: HostAPI {
         play.skipped = skipped && play.percentCompleted < 0.5
         let final = play
         Task {
-            try? await database.writer.write { db in try final.update(db) }
+            try? await database.writer.write { db in
+                try final.update(db)
+                for (singer, points) in own {
+                    try db.execute(sql: "UPDATE playSinger SET score = ? WHERE playId = ? AND singerId = ?", arguments: [points, final.id, singer])
+                }
+            }
             await reloadLibrary()
         }
     }

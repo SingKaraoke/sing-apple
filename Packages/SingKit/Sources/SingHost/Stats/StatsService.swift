@@ -101,7 +101,7 @@ public final class StatsService: Sendable {
             let base = "FROM playSinger ps JOIN play p ON p.id = ps.playId LEFT JOIN song s ON s.id = p.songId WHERE ps.singerId = ? AND p.skipped = 0 AND p.startedAt >= ?"
             let args: StatementArguments = [singerID, start]
             let tot = try Row.fetchOne(db, sql: "SELECT COUNT(*) n, COUNT(DISTINCT p.sessionId) nights, COALESCE(SUM(s.durationMs * p.percentCompleted), 0) / 60000.0 m \(base)", arguments: args)
-            let best = try Row.fetchOne(db, sql: "SELECT p.score sc, s.title t \(base) AND p.score IS NOT NULL ORDER BY p.score DESC LIMIT 1", arguments: args)
+            let best = try Row.fetchOne(db, sql: "SELECT COALESCE(ps.score, p.score) sc, s.title t \(base) AND p.score IS NOT NULL ORDER BY sc DESC LIMIT 1", arguments: args)
             let partner = try String.fetchOne(db, sql: """
                 SELECT si.name FROM playSinger ps JOIN play p ON p.id = ps.playId JOIN playSinger o ON o.playId = p.id AND o.singerId != ps.singerId
                 JOIN singer si ON si.id = o.singerId WHERE ps.singerId = ? AND p.startedAt >= ? GROUP BY si.id ORDER BY COUNT(*) DESC LIMIT 1
@@ -112,7 +112,7 @@ public final class StatsService: Sendable {
                 topArtist: try String.fetchOne(db, sql: "SELECT s.artist \(base) GROUP BY s.artist ORDER BY COUNT(*) DESC LIMIT 1", arguments: args),
                 bestScore: (best?["sc"] as Double?).map { Int($0) }, bestScoreSong: best?["t"], favoriteDuetPartner: partner
             )
-            st.scoreTrend = try Row.fetchAll(db, sql: "SELECT date(p.startedAt) d, AVG(p.score) s FROM playSinger ps JOIN play p ON p.id = ps.playId WHERE ps.singerId = ? AND p.score IS NOT NULL GROUP BY date(p.startedAt) ORDER BY d DESC LIMIT 20", arguments: [singerID])
+            st.scoreTrend = try Row.fetchAll(db, sql: "SELECT date(p.startedAt) d, AVG(COALESCE(ps.score, p.score)) s FROM playSinger ps JOIN play p ON p.id = ps.playId WHERE ps.singerId = ? AND p.score IS NOT NULL GROUP BY date(p.startedAt) ORDER BY d DESC LIMIT 20", arguments: [singerID])
                 .reversed().map { RankedName(name: $0["d"] ?? "", count: Int(($0["s"] as Double?) ?? 0)) }
             return st
         }
