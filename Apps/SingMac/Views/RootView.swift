@@ -143,7 +143,7 @@ private struct ErrorBanner: View {
             if let error = host.lastError {
                 HStack(spacing: 12) {
                     Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.orange)
-                    Text(error).font(.callout).lineLimit(3)
+                    Text(verbatim: HostWords.show(error)).font(.callout).lineLimit(3)
                     Button { host.clearError() } label: { Image(systemName: "xmark").font(.caption.bold()) }
                         .buttonStyle(.plain).foregroundStyle(.secondary).help("Close")
                 }

@@ -27,7 +27,9 @@ final class TVPanel: NSWindow {
 @Observable
 final class TVWindowController {
     @ObservationIgnored private var window: NSWindow?
-    private(set) var isVisible = false
+    private(set) var isVisible = false { didSet { onVisible?(isVisible) } }
+    /// Tells the host, so the sound check can say whether the TV is on.
+    @ObservationIgnored var onVisible: ((Bool) -> Void)?
     @ObservationIgnored private var observers: [NSObjectProtocol] = []
 
     static var screens: [NSScreen] { NSScreen.screens }

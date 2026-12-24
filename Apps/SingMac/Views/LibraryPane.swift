@@ -87,6 +87,7 @@ struct LibraryPane: View {
             case .queue(let song): QueueSheet(host: host, song: song)
             case .settings(let song): SongSettingsSheet(host: host, song: song)
             case .sync(let song): NavigationStack { SyncEditorView(host: host, song: song) }
+            case .info(let song): SongInfoSheet(host: host, song: song)
             }
         }
         .navigationTitle("Library")
@@ -115,12 +116,13 @@ struct LibraryPane: View {
 }
 
 enum LibrarySheet: Identifiable {
-    case queue(SongSummary), settings(SongSummary), sync(SongSummary)
+    case queue(SongSummary), settings(SongSummary), sync(SongSummary), info(SongSummary)
     var id: String {
         switch self {
         case .queue(let s): "queue\(s.id)"
         case .settings(let s): "settings\(s.id)"
         case .sync(let s): "sync\(s.id)"
+        case .info(let s): "info\(s.id)"
         }
     }
 }
@@ -330,6 +332,7 @@ struct SongMenu: View {
         Button("Play Next", systemImage: "text.line.first.and.arrowtriangle.forward") { Task { try? await host.enqueue(songID: id, singerIDs: [], playNext: true, by: nil) } }
         Divider()
         Button("Song Settings…", systemImage: "slider.horizontal.3") { open(.settings(song)) }
+        Button("Correct or Remove…", systemImage: "pencil") { open(.info(song)) }
         Menu("Lyrics") {
             Button("Edit Lyric Timing…") { open(.sync(song)) }
             Button("Find Lyrics Again (providers, then AI timing)") { Task { await host.refreshLyrics(id, force: true) } }
@@ -350,6 +353,7 @@ struct QueueSheet: View {
     @State private var chosen = Set<SingerID>()
     @State private var newName = ""
     @State private var error: String?
+    @State private var battle = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 18) {
@@ -379,6 +383,12 @@ struct QueueSheet: View {
                 TextField("New singer", text: $newName).textFieldStyle(.roundedBorder).onSubmit(add)
                 Button("Add", action: add).disabled(newName.trimmingCharacters(in: .whitespaces).isEmpty)
             }
+            if chosen.count >= 2 {
+                Toggle(isOn: $battle) { Label("Battle: take turns line by line, best score wins", systemImage: "flag.2.crossed") }
+            }
+            if let i = host.queue.entries.firstIndex(where: { $0.song.id == song.id }) {
+                Label("Already in the queue, number \(i + 1). You can still add it again.", systemImage: "exclamationmark.circle").foregroundStyle(.orange).font(.callout)
+            }
             if let error { Text(error).foregroundStyle(.red).font(.callout) }
             HStack {
                 Button("Cancel") { dismiss() }.keyboardShortcut(.cancelAction)
@@ -402,7 +412,7 @@ struct QueueSheet: View {
     private func queue(next: Bool) {
         Task {
             do {
-                try await host.enqueue(songID: song.id, singerIDs: Array(chosen), playNext: next, by: nil)
+                try await host.enqueue(songID: song.id, singerIDs: Array(chosen), playNext: next, by: nil, battle: battle && chosen.count >= 2)
                 dismiss()
             } catch {
                 self.error = error.localizedDescription

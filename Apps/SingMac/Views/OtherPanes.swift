@@ -244,6 +244,8 @@ struct StatsPane: View {
     var host: HostController
     @State private var period: StatsPeriod = .allTime
     @State private var data: StatsResponse?
+    @State private var recordings: [RecordingInfo] = []
+    @State private var files: [Int64: URL] = [:]
 
     var body: some View {
         ScrollView {
@@ -282,11 +284,35 @@ struct StatsPane: View {
                         .background(.quaternary.opacity(0.5), in: RoundedRectangle(cornerRadius: 20))
                     }
                 }
+                VStack(alignment: .leading, spacing: 6) {
+                    Text("Recordings").font(.headline)
+                    RecordingsList(
+                        recordings: recordings,
+                        audioURL: { files[$0.id] ?? URL(fileURLWithPath: "/dev/null") },
+                        shareURL: { host.shareURL($0.shareToken) },
+                        canManage: true,
+                        onKeep: { r in Task { await host.keepRecording(r.id, !r.kept); await loadRecordings() } },
+                        onDelete: { r in Task { await host.deleteRecording(r.id); await loadRecordings() } },
+                        onReplay: { r in Task { do { try await host.replay(r.id) } catch { host.report(error) } } }
+                    )
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(18)
+                .background(.quaternary.opacity(0.5), in: RoundedRectangle(cornerRadius: 20))
             }
             .padding(24)
         }
         .task(id: period) { data = try? await host.stats(period) }
+        .task(id: host.lastResult?.recordingID) { await loadRecordings() }
         .navigationTitle("Stats")
+    }
+
+    private func loadRecordings() async {
+        let list = await host.recordings(singerID: nil)
+        var found: [Int64: URL] = [:]
+        for r in list { found[r.id] = await host.recordingFile(id: r.id) }
+        files = found
+        recordings = list
     }
 }
 

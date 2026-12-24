@@ -254,6 +254,7 @@ public final class HostController: HostAPI {
     public var modelAvailable: Bool { FileManager.default.fileExists(atPath: Self.locateModel(paths: paths).path) }
 
     public func clearError() { lastError = nil }
+    public func report(_ error: Error) { lastError = (error as? ErrorBody)?.message ?? error.localizedDescription }
 
     // MARK: Lifecycle
 

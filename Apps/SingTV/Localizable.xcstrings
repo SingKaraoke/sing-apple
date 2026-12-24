@@ -317,6 +317,16 @@
         }
       }
     },
+    "A ready song goes before one still being prepared": {
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Une chanson prête passe avant celle qui se prépare encore"
+          }
+        }
+      }
+    },
     "A specific song search or a song request is added to a persistent queue. Sing! waits for Antra’s queue, downloads the FLAC, and imports it automatically.": {
       "localizations": {
         "fr": {
@@ -397,6 +407,16 @@
         }
       }
     },
+    "Add it again": {
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "L'ajouter encore"
+          }
+        }
+      }
+    },
     "Add music files or a folder": {
       "localizations": {
         "fr": {
@@ -433,6 +453,36 @@
           "stringUnit": {
             "state": "translated",
             "value": "Adresse : %@"
+          }
+        }
+      }
+    },
+    "Again": {
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Recommencer"
+          }
+        }
+      }
+    },
+    "AirPlay always adds about two seconds: plug the speakers into the Mac instead.": {
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "AirPlay ajoute toujours environ deux secondes : branche plutôt les enceintes sur le Mac."
+          }
+        }
+      }
+    },
+    "Album": {
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Album"
           }
         }
       }
@@ -493,6 +543,26 @@
           "stringUnit": {
             "state": "translated",
             "value": "Autoriser la suppression auto des pistes"
+          }
+        }
+      }
+    },
+    "Already in the queue": {
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Déjà dans la file"
+          }
+        }
+      }
+    },
+    "Already in the queue, number %lld. You can still add it again.": {
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Déjà dans la file, numéro %lld. Tu peux quand même l'ajouter encore."
           }
         }
       }
@@ -699,6 +769,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Chansons les plus lourdes"
+          }
+        }
+      }
+    },
+    "Bluetooth speakers add 150 to 300 ms: use a cable to sing live.": {
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Les enceintes Bluetooth ajoutent 150 à 300 ms : utilise un câble pour chanter en direct."
           }
         }
       }
@@ -953,6 +1033,56 @@
         }
       }
     },
+    "Correct or Remove…": {
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Corriger ou retirer…"
+          }
+        }
+      }
+    },
+    "Correct or remove": {
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Corriger ou retirer"
+          }
+        }
+      }
+    },
+    "Correct this song": {
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Corriger cette chanson"
+          }
+        }
+      }
+    },
+    "Could not reach the Mac": {
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Impossible de joindre le Mac"
+          }
+        }
+      }
+    },
+    "Could not remove the song": {
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Impossible de retirer la chanson"
+          }
+        }
+      }
+    },
     "Countdown before each song": {
       "localizations": {
         "fr": {
@@ -1089,6 +1219,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Se déconnecter de ce Mac"
+          }
+        }
+      }
+    },
+    "Do you hear the music?": {
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tu entends la musique ?"
           }
         }
       }
@@ -1259,6 +1399,26 @@
           "stringUnit": {
             "state": "translated",
             "value": "Terminer la soirée"
+          }
+        }
+      }
+    },
+    "End the party": {
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Terminer la fête"
+          }
+        }
+      }
+    },
+    "End the party?": {
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Terminer la fête ?"
           }
         }
       }
@@ -1543,6 +1703,16 @@
         }
       }
     },
+    "First you hear the music, then everyone speaks into their mic.": {
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "D'abord tu entends la musique, puis chacun parle dans son micro."
+          }
+        }
+      }
+    },
     "For %@": {
       "localizations": {
         "fr": {
@@ -1803,6 +1973,16 @@
         }
       }
     },
+    "Heard": {
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Entendu"
+          }
+        }
+      }
+    },
     "Hide TV": {
       "localizations": {
         "fr": {
@@ -1949,6 +2129,16 @@
         }
       }
     },
+    "It leaves the library and the queue. The music file and the history stay.": {
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Elle quitte la bibliothèque et la file. Le fichier de musique et l'historique restent."
+          }
+        }
+      }
+    },
     "Join %@": {
       "localizations": {
         "fr": {
@@ -1999,6 +2189,16 @@
         }
       }
     },
+    "Keep": {
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Garder"
+          }
+        }
+      }
+    },
     "Keep Stems (never auto-delete)": {
       "localizations": {
         "fr": {
@@ -2035,6 +2235,26 @@
           "stringUnit": {
             "state": "translated",
             "value": "Garder les pistes (jamais supprimées)"
+          }
+        }
+      }
+    },
+    "Kept: it will not be erased": {
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Gardé : il ne sera pas effacé"
+          }
+        }
+      }
+    },
+    "Kept: tap to let it expire": {
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Gardé : touche pour le laisser expirer"
           }
         }
       }
@@ -2231,6 +2451,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Liste"
+          }
+        }
+      }
+    },
+    "Listen to the music, then speak into each mic…": {
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Écoute la musique, puis parle dans chaque micro…"
           }
         }
       }
@@ -2462,6 +2692,16 @@
       }
     },
     "Microphones": {
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Micros"
+          }
+        }
+      }
+    },
+    "Mics": {
       "localizations": {
         "fr": {
           "stringUnit": {
@@ -2931,6 +3171,16 @@
         }
       }
     },
+    "No mic is on.": {
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Aucun micro n'est allumé."
+          }
+        }
+      }
+    },
     "No party running": {
       "localizations": {
         "fr": {
@@ -3051,6 +3301,16 @@
         }
       }
     },
+    "Not heard: speak louder or turn it up.": {
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pas entendu : parle plus fort ou monte son volume."
+          }
+        }
+      }
+    },
     "Not in the library yet": {
       "localizations": {
         "fr": {
@@ -3147,6 +3407,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "En ce moment"
+          }
+        }
+      }
+    },
+    "Now speak into each mic": {
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Maintenant, parle dans chaque micro"
           }
         }
       }
@@ -3761,6 +4031,16 @@
         }
       }
     },
+    "Position in the song": {
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Position dans la chanson"
+          }
+        }
+      }
+    },
     "Positive values show the words later.": {
       "localizations": {
         "fr": {
@@ -4071,6 +4351,26 @@
         }
       }
     },
+    "Remove from the library": {
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Retirer de la bibliothèque"
+          }
+        }
+      }
+    },
+    "Remove from the library…": {
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Retirer de la bibliothèque…"
+          }
+        }
+      }
+    },
     "Remove from the queue": {
       "localizations": {
         "fr": {
@@ -4097,6 +4397,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Retirer les filtres"
+          }
+        }
+      }
+    },
+    "Remove “%@” from the library?": {
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Retirer « %@ » de la bibliothèque ?"
           }
         }
       }
@@ -4893,12 +5203,32 @@
         }
       }
     },
+    "Song corrected": {
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Chanson corrigée"
+          }
+        }
+      }
+    },
     "Song info": {
       "localizations": {
         "fr": {
           "stringUnit": {
             "state": "translated",
             "value": "Infos de la chanson"
+          }
+        }
+      }
+    },
+    "Song removed from the library": {
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Chanson retirée de la bibliothèque"
           }
         }
       }
@@ -4993,6 +5323,16 @@
         }
       }
     },
+    "Sound": {
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Son"
+          }
+        }
+      }
+    },
     "Sound and mics": {
       "localizations": {
         "fr": {
@@ -5003,12 +5343,32 @@
         }
       }
     },
+    "Sound check": {
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Essai du son"
+          }
+        }
+      }
+    },
     "Sounds like": {
       "localizations": {
         "fr": {
           "stringUnit": {
             "state": "translated",
             "value": "Ça ressemble à"
+          }
+        }
+      }
+    },
+    "Start": {
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Commencer"
           }
         }
       }
@@ -5373,12 +5733,62 @@
         }
       }
     },
+    "The TV shows the evening's summary. The songs and scores are kept.": {
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "La TV affiche le bilan de la soirée. Les chansons et les scores sont gardés."
+          }
+        }
+      }
+    },
+    "The TV window is closed: open it from the sidebar.": {
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "La fenêtre TV est fermée : ouvre-la depuis la barre latérale."
+          }
+        }
+      }
+    },
+    "The TV window is closed: open it on the Mac.": {
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "La fenêtre TV est fermée : ouvre-la sur le Mac."
+          }
+        }
+      }
+    },
+    "The TV window is open.": {
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "La fenêtre TV est ouverte."
+          }
+        }
+      }
+    },
     "The disk is almost full. Clear some cache below.": {
       "localizations": {
         "fr": {
           "stringUnit": {
             "state": "translated",
             "value": "Le disque est presque plein. Videz un peu de cache ci-dessous."
+          }
+        }
+      }
+    },
+    "The music volume is at zero.": {
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Le volume de la musique est à zéro."
           }
         }
       }
@@ -5459,6 +5869,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Le micro de cet appareil a été coupé. Rallume-le pour chanter."
+          }
+        }
+      }
+    },
+    "This recording may be erased after a while": {
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cet enregistrement pourra être effacé après un certain temps"
           }
         }
       }
@@ -6039,6 +6459,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Paroles"
+          }
+        }
+      }
+    },
+    "Year": {
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Année"
           }
         }
       }

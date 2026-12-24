@@ -184,6 +184,9 @@ function nowView() {
     <div class="title" style="font-size:20px">${esc(e?.song.title || "Nothing playing")}</div>
     <div class="meta">${esc(e ? (e.singers.map(s => s.name).join(" & ") || e.song.artist) : "Search a song and queue it")}</div></div></div>
     ${e ? `<div class="lyric" id="lyric"></div><div class="bar"><div id="prog"></div></div>` : ""}
+    ${state.settings?.privacy?.guestsControlLive !== false && (e || state.queue.length) ? `<div class="chips" style="justify-content:center;margin-top:14px">${e
+      ? `<button class="chip" data-do="restart">↺ Restart</button><button class="chip on" data-do="${np.state === "playing" ? "pause" : "play"}">${np.state === "playing" ? "❚❚ Pause" : "▶ Play"}</button><button class="chip" data-do="skip">Next ⏭</button>`
+      : `<button class="chip on" data-do="play">▶ Let's go!</button>`}</div>` : ""}
   </div>
   <h2>Up next</h2><div class="card">${state.queue.slice(0, 5).map(rowQueue).join("") || `<div class="empty">Nobody is queued. Be the first!</div>`}</div>
   ${me ? "" : `<p class="sub">Pick your name in Me to queue songs.</p>`}`;
@@ -240,6 +243,7 @@ function meView() {
 }
 
 function bind() {
+  document.querySelectorAll("[data-do]").forEach(b => b.onclick = () => send("transport", { command: b.dataset.do }));
   document.querySelectorAll("[data-remove]").forEach(b => b.onclick = () => send("remove", { entryID: b.dataset.remove }));
   document.querySelectorAll("[data-singer]").forEach(b => b.onclick = () => { store.singer = Number(b.dataset.singer); tab = "search"; paint(); toast("Hi " + singer()?.name + "!") });
   document.querySelectorAll("[data-song]").forEach(r => r.onclick = () => openSong(lastResults.songs.find(s => s.id == r.dataset.song)));
@@ -293,7 +297,10 @@ function openSong(s) {
   $("#fav").onclick = e => { rate(s.id, r => ({ ...r, favorite: !r.favorite })); e.target.classList.toggle("on"); drawResults() };
   $("#never").onclick = e => { rate(s.id, r => ({ ...r, neverSuggest: !r.neverSuggest })); e.target.classList.toggle("on") };
   document.querySelectorAll("[data-pick]").forEach(b => b.onclick = () => { const id = Number(b.dataset.pick); picked.has(id) ? picked.delete(id) : picked.add(id); b.classList.toggle("on") });
-  $("#queueIt").onclick = () => { send("enqueue", { songID: s.id, singerIDs: [...picked], playNext: false }); closeSheet(); toast(s.title + " is in the queue"); tab = "queue"; paint() };
+  $("#queueIt").onclick = () => {
+    const at = state.queue.findIndex(q => q.song.id === s.id);
+    if (at >= 0 && !confirm(`Already in the queue, number ${at + 1}. Add it again?`)) return;
+    send("enqueue", { songID: s.id, singerIDs: [...picked], playNext: false }); closeSheet(); toast(s.title + " is in the queue"); tab = "queue"; paint() };
 }
 
 function openRequest(t) {

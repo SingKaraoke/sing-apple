@@ -219,7 +219,7 @@ struct SearchPanel: View {
                 } else if query.isEmpty {
                     Section(model.currentSinger.map { "For \($0.name)" } ?? "For you") {
                         ForEach(suggestions) { s in
-                            Button { selected = s.song } label: { SongRow(song: s.song, detail: s.reason) }.buttonStyle(.plain)
+                            Button { selected = s.song } label: { SongRow(song: s.song, detail: HostWords.show(s.reason)) }.buttonStyle(.plain)
                         }
                     }
                 } else {
@@ -342,13 +342,13 @@ struct ResultCard: View {
             }
             .frame(width: 140)
             VStack(alignment: .leading, spacing: 6) {
-                Text(result.title).font(.title2.weight(.heavy))
-                Text(result.comment).opacity(0.8)
+                Text(HostWords.show(result.title)).font(.title2.weight(.heavy))
+                Text(HostWords.show(result.comment)).opacity(0.8)
                 HStack(spacing: 14) {
                     ForEach(result.categories) { c in
                         VStack(spacing: 2) {
                             Text("\(c.value)").font(.headline.monospacedDigit())
-                            Text(c.name).font(.caption).opacity(0.7)
+                            Text(HostWords.show(c.name)).font(.caption).opacity(0.7)
                         }
                     }
                 }
@@ -413,7 +413,7 @@ struct MixerSheet: View {
                     Text("Microphone")
                 } footer: {
                     if let mic = model.state.mic {
-                        Text(mic.message ?? (mic.state == .running ? "Live on \(mic.deviceName ?? "the Mac's mic")" : mic.state.rawValue.capitalized))
+                        Text(mic.message.map(HostWords.show) ?? (mic.state == .running ? "Live on \(mic.deviceName ?? "the Mac's mic")" : mic.state.rawValue.capitalized))
                     }
                 }
                 Section {

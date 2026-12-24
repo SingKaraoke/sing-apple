@@ -95,7 +95,7 @@ extension HostController {
         }
     }
 
-    func recordingFile(id: Int64? = nil, token: String? = nil) async -> URL? {
+    public func recordingFile(id: Int64? = nil, token: String? = nil) async -> URL? {
         let rec = try? await database.writer.read { db -> RecordingRecord? in
             if let id { return try RecordingRecord.fetchOne(db, key: id) }
             return try RecordingRecord.filter(Column("shareToken") == token).fetchOne(db)

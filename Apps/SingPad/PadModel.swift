@@ -312,7 +312,7 @@ final class PadModel {
         case .youreUp(let u):
             if u.singerID == currentSingerID, u.songsAway <= 2 { upNextAlert = u }
         case .toast(let t):
-            toast = t.message
+            toast = HostWords.show(t.message)
         case .meter(let m):
             meters = m.levels
         case .livePitch:
@@ -320,7 +320,7 @@ final class PadModel {
         case .quizTranscript(let t):
             quizTranscripts[t.playerID] = t
         case .error(let e):
-            toast = e.message
+            toast = HostWords.show(e.message)
             if e.code == "unauthorized" { disconnect() }
         }
     }

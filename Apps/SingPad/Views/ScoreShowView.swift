@@ -83,8 +83,8 @@ struct PadScoreShow: View {
             ScoreMedallion(t: t, total: mine?.total ?? result.total, grade: mine?.grade ?? result.grade, color: tint, diameter: 330,
                            label: mine != nil ? String(localized: "Your score") : nil)
                 .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { ring = $0 }
-            Text(mine?.title ?? result.title).font(.system(size: 38, weight: .black)).multilineTextAlignment(.center).rise(appear(t, ScoreShow.text))
-            Text(mine?.comment ?? result.comment).font(.title3).opacity(0.85).multilineTextAlignment(.center).lineLimit(3).rise(appear(t, ScoreShow.text + 0.3))
+            Text(HostWords.show(mine?.title ?? result.title)).font(.system(size: 38, weight: .black)).multilineTextAlignment(.center).rise(appear(t, ScoreShow.text))
+            Text(HostWords.show(mine?.comment ?? result.comment)).font(.title3).opacity(0.85).multilineTextAlignment(.center).lineLimit(3).rise(appear(t, ScoreShow.text + 0.3))
         }
     }
 
@@ -107,7 +107,7 @@ struct PadScoreShow: View {
                         }
                     }
                     .frame(height: 10)
-                    if !c.note.isEmpty { Text(c.note).font(.subheadline).opacity(0.7) }
+                    if !c.note.isEmpty { Text(HostWords.show(c.note)).font(.subheadline).opacity(0.7) }
                 }
                 .rise(a)
             }
@@ -135,7 +135,7 @@ struct PadScoreShow: View {
             if !result.badges.isEmpty || result.applause != nil {
                 HStack(spacing: 10) {
                     ForEach(result.badges, id: \.self) { b in
-                        Text(b).font(.subheadline.weight(.bold)).padding(.horizontal, 16).padding(.vertical, 8)
+                        Text(HostWords.show(b)).font(.subheadline.weight(.bold)).padding(.horizontal, 16).padding(.vertical, 8)
                             .glassEffect(.regular.tint(tint.opacity(0.4)), in: .capsule)
                     }
                     if let clap = result.applause {

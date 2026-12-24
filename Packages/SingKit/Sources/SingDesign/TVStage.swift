@@ -773,7 +773,7 @@ struct RecapStage: View {
             }
             VStack(spacing: 14 * scale) {
                 ForEach(recap.highlights, id: \.self) { h in
-                    Text(h).font(.system(size: 34 * scale, weight: .semibold))
+                    Text(HostWords.show(h)).font(.system(size: 34 * scale, weight: .semibold))
                 }
             }
             if let reel = recap.reelURL {
@@ -805,7 +805,7 @@ struct FunFacts: View {
     var body: some View {
         TimelineView(.periodic(from: .now, by: 6)) { ctx in
             let i = Int(ctx.date.timeIntervalSinceReferenceDate / 6) % max(1, facts.count)
-            Label(facts[i], systemImage: "sparkles")
+            Label(HostWords.show(facts[i]), systemImage: "sparkles")
                 .font(.system(size: 28 * scale, weight: .semibold))
                 .contentTransition(.opacity)
                 .animation(.easeInOut(duration: 0.6), value: i)

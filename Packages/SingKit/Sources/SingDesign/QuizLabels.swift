@@ -4,21 +4,21 @@ import SingCore
 public extension QuizFormat {
     var title: String {
         switch self {
-        case .match: "Le Match"
-        case .parcours: "Le Parcours"
-        case .duel: "Le Duel"
-        case .ensemble: "Tous ensemble"
-        case .entrainement: "Entraînement"
+        case .match: say("Le Match")
+        case .parcours: say("Le Parcours")
+        case .duel: say("Le Duel")
+        case .ensemble: say("Tous ensemble")
+        case .entrainement: say("Entraînement")
         }
     }
 
     var subtitle: String {
         switch self {
-        case .match: "Le tenant du titre contre un challenger : les thèmes, la chanson commune, puis la finale."
-        case .parcours: "Seul ou en équipe : des niveaux de plus en plus durs, deux thèmes à chaque fois, puis quitte ou double."
-        case .duel: "Deux joueurs sur la même chanson, chacun son tour, un mot de plus à chaque manche."
-        case .ensemble: "Tout le monde répond en secret sur sa tablette, puis on révèle."
-        case .entrainement: "Sans points, jokers illimités, la chanson de votre choix."
+        case .match: say("Le tenant du titre contre un challenger : les thèmes, la chanson commune, puis la finale.")
+        case .parcours: say("Seul ou en équipe : des niveaux de plus en plus durs, deux thèmes à chaque fois, puis quitte ou double.")
+        case .duel: say("Deux joueurs sur la même chanson, chacun son tour, un mot de plus à chaque manche.")
+        case .ensemble: say("Tout le monde répond en secret sur sa tablette, puis on révèle.")
+        case .entrainement: say("Sans points, jokers illimités, la chanson de votre choix.")
         }
     }
 
@@ -36,9 +36,9 @@ public extension QuizFormat {
 public extension QuizMatchStage {
     var title: String {
         switch self {
-        case .themes: "Les thèmes"
-        case .common: "La chanson commune"
-        case .finale: "La finale"
+        case .themes: say("Les thèmes")
+        case .common: say("La chanson commune")
+        case .finale: say("La finale")
         }
     }
 }
@@ -46,9 +46,9 @@ public extension QuizMatchStage {
 public extension QuizJokerKind {
     var title: String {
         switch self {
-        case .deuxMots: "Deux mots"
-        case .initiales: "Initiales"
-        case .reecoute: "Réécoute"
+        case .deuxMots: say("Deux mots")
+        case .initiales: say("Initiales")
+        case .reecoute: say("Réécoute")
         }
     }
 
@@ -64,9 +64,9 @@ public extension QuizJokerKind {
 public extension QuizStrictness {
     var title: String {
         switch self {
-        case .strict: "Stricte"
-        case .fair: "Juste"
-        case .lenient: "Indulgente"
+        case .strict: say("Stricte")
+        case .fair: say("Juste")
+        case .lenient: say("Indulgente")
         }
     }
 }
@@ -74,8 +74,8 @@ public extension QuizStrictness {
 public extension AppMode {
     var title: String {
         switch self {
-        case .karaoke: "Karaoké"
-        case .quiz: "La Suite !"
+        case .karaoke: say("Karaoké")
+        case .quiz: say("La Suite !")
         }
     }
 
@@ -90,23 +90,23 @@ public extension AppMode {
 public extension QuizPhase {
     var title: String {
         switch self {
-        case .intro: "Générique"
-        case .board: "Choix du thème"
-        case .songChoice: "Choix de la chanson"
-        case .roundIntro: "La suite du match"
-        case .songReveal: "La chanson"
-        case .playing: "Ça chante"
-        case .approach: "Ça approche"
-        case .stopped, .answering: "À vous de chanter"
-        case .locked: "Réponse validée"
-        case .suspense: "Suspense"
-        case .reveal: "Révélation"
-        case .outcome: "Résultat"
-        case .playOut: "La suite"
-        case .finaleOffer: "Je m'arrête ou je continue ?"
-        case .duelNext: "Manche suivante"
-        case .gameOver: "Fin de partie"
-        case .suspended: "En pause"
+        case .intro: say("Générique")
+        case .board: say("Choix du thème")
+        case .songChoice: say("Choix de la chanson")
+        case .roundIntro: say("La suite du match")
+        case .songReveal: say("La chanson")
+        case .playing: say("Ça chante")
+        case .approach: say("Ça approche")
+        case .stopped, .answering: say("À vous de chanter")
+        case .locked: say("Réponse validée")
+        case .suspense: say("Suspense")
+        case .reveal: say("Révélation")
+        case .outcome: say("Résultat")
+        case .playOut: say("La suite")
+        case .finaleOffer: say("Je m'arrête ou je continue ?")
+        case .duelNext: say("Manche suivante")
+        case .gameOver: say("Fin de partie")
+        case .suspended: say("En pause")
         }
     }
 

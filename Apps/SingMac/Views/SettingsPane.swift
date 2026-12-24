@@ -256,7 +256,7 @@ struct SettingsPane: View {
                     HStack {
                         VStack(alignment: .leading) {
                             Text(m.name)
-                            Text("\(m.task) · \(ByteCountFormatter.string(fromByteCount: m.bytes, countStyle: .file))").font(.caption).foregroundStyle(.secondary)
+                            Text("\(HostWords.show(m.task)) · \(ByteCountFormatter.string(fromByteCount: m.bytes, countStyle: .file))").font(.caption).foregroundStyle(.secondary)
                         }
                         Spacer()
                         Button("Remove", role: .destructive) { host.removeModel(m.name); modelsTick += 1 }
@@ -267,7 +267,7 @@ struct SettingsPane: View {
             .id(modelsTick)
         case .access:
             Section {
-                LabeledContent("Status", value: host.processingStatus)
+                LabeledContent("Status", value: HostWords.show(host.processingStatus))
                 SecureField("Owner PIN", text: $pin, prompt: Text(host.ownerPINSet ? "PIN set, type a new one" : "No PIN"))
                 HStack {
                     Button(host.ownerPINSet ? "Change PIN" : "Set PIN") { host.setOwnerPIN(pin); pin = "" }.disabled(pin.count < 4)

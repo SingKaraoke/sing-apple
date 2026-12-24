@@ -50,7 +50,7 @@ struct ModeMenu: View {
         } label: {
             Label(current.title, systemImage: current.symbol).labelStyle(.titleAndIcon)
         }
-        .accessibilityLabel("Mode : \(current.title)")
+        .accessibilityLabel(say("Mode : \(current.title)"))
     }
 }
 
@@ -62,12 +62,12 @@ struct ModePickerScreen: View {
         ZStack {
             QuizBackdrop(dim: 0.2)
             VStack(spacing: 36) {
-                Text("Ce soir, on joue à quoi ?").font(.system(size: 40, weight: .heavy, design: .rounded))
+                Text(say("Ce soir, on joue à quoi ?")).font(.system(size: 40, weight: .heavy, design: .rounded))
                 HStack(spacing: 28) {
-                    card(.karaoke, subtitle: "Toute la bibliothèque, paroles synchronisées")
-                    card(.quiz, subtitle: "Chantez la suite : le quiz des paroles")
+                    card(.karaoke, subtitle: say("Toute la bibliothèque, paroles synchronisées"))
+                    card(.quiz, subtitle: say("Chantez la suite : le quiz des paroles"))
                 }
-                Text(model.canControlLive ? "Le premier choix s'applique à tous les écrans." : "L'hôte choisit le mode.")
+                Text(model.canControlLive ? say("Le premier choix s'applique à tous les écrans.") : say("L'hôte choisit le mode."))
                     .font(.callout).opacity(0.7)
             }
             .padding(40)
@@ -112,16 +112,16 @@ struct QuizRoot: View {
                     .padding(.bottom, 16)
             }
             .foregroundStyle(.white)
-            .navigationTitle("La Suite !")
+            .navigationTitle(say("La Suite !"))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .topBarLeading) { ModeMenu() }
                 ToolbarItem(placement: .topBarTrailing) {
-                    Button { showingSettings = true } label: { Label("Réglages", systemImage: "gearshape") }
+                    Button { showingSettings = true } label: { Label(say("Réglages"), systemImage: "gearshape") }
                 }
                 ToolbarItem(placement: .topBarTrailing) {
                     Button { pickingSinger = true } label: {
-                        if let s = model.currentSinger { SingerChip(s) } else { Label("Qui joue ?", systemImage: "person.crop.circle.badge.plus") }
+                        if let s = model.currentSinger { SingerChip(s) } else { Label(say("Qui joue ?"), systemImage: "person.crop.circle.badge.plus") }
                     }
                 }
             }
@@ -203,14 +203,14 @@ struct QuizHome: View {
                 VStack(alignment: .leading, spacing: 18) {
                     if model.state.quizResumable == true {
                         HStack {
-                            Label("Une partie est en pause", systemImage: "pause.circle.fill").font(.headline)
+                            Label(say("Une partie est en pause"), systemImage: "pause.circle.fill").font(.headline)
                             Spacer()
-                            Button("Reprendre") { model.send(.quizResume) }.buttonStyle(.glassProminent).disabled(!model.canControlLive)
+                            Button(say("Reprendre")) { model.send(.quizResume) }.buttonStyle(.glassProminent).disabled(!model.canControlLive)
                         }
                         .padding(16)
                         .glassEffect(.regular.tint(QuizLook.gold.opacity(0.2)), in: RoundedRectangle(cornerRadius: 22))
                     }
-                    Text("Nouvelle partie").font(.title.bold())
+                    Text(say("Nouvelle partie")).font(.title.bold())
                     LazyVGrid(columns: [GridItem(.flexible(), spacing: 14), GridItem(.flexible(), spacing: 14)], spacing: 14) {
                         ForEach(QuizFormat.allCases, id: \.self) { f in formatCard(f) }
                     }
@@ -225,17 +225,17 @@ struct QuizHome: View {
                 VStack(alignment: .leading, spacing: 16) {
                     options
                     Button { start() } label: {
-                        Label("Commencer", systemImage: "play.fill").font(.title2.bold()).frame(maxWidth: .infinity).padding(.vertical, 8)
+                        Label(say("Commencer"), systemImage: "play.fill").font(.title2.bold()).frame(maxWidth: .infinity).padding(.vertical, 8)
                     }
                     .buttonStyle(.glassProminent)
                     .tint(QuizLook.gold)
                     .disabled(!canStart)
                     if model.canControlLive, !canStart {
-                        Text(format == .match ? "Choisissez le tenant du titre et un challenger." : format == .duel ? "Choisissez deux joueurs." : "Choisissez au moins un joueur à gauche.")
+                        Text(format == .match ? say("Choisissez le tenant du titre et un challenger.") : format == .duel ? say("Choisissez deux joueurs.") : say("Choisissez au moins un joueur à gauche."))
                             .font(.callout.bold()).foregroundStyle(QuizLook.gold)
                     }
                     if !model.canControlLive {
-                        Text("Seul un hôte peut lancer une partie.").font(.caption).opacity(0.7)
+                        Text(say("Seul un hôte peut lancer une partie.")).font(.caption).opacity(0.7)
                     }
                     QuizStatsCard(stats: stats)
                 }
@@ -282,7 +282,7 @@ struct QuizHome: View {
     private var players: some View {
         VStack(alignment: .leading, spacing: 10) {
             HStack {
-                Text(format == .match ? "Le tenant du titre et le challenger" : format == .duel ? "Les deux joueurs" : (format == .ensemble ? "Les joueurs" : "Le joueur")).font(.headline)
+                Text(format == .match ? say("Le tenant du titre et le challenger") : format == .duel ? say("Les deux joueurs") : (format == .ensemble ? say("Les joueurs") : say("Le joueur"))).font(.headline)
                 Spacer()
                 Text("\(picked.count)/\(maxPlayers)").opacity(0.7)
             }
@@ -306,7 +306,7 @@ struct QuizHome: View {
                 }
             }
             if format == .match || format == .duel || format == .ensemble {
-                Text("Chaque joueur répond sur sa propre tablette : sur les autres, touchez « C'est moi » une fois la partie lancée.")
+                Text(say("Chaque joueur répond sur sa propre tablette : sur les autres, touchez « C'est moi » une fois la partie lancée."))
                     .font(.caption).opacity(0.7)
             }
         }
@@ -314,8 +314,8 @@ struct QuizHome: View {
 
     private var songPicker: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Text("Chanson").font(.headline)
-            TextField("Chercher une chanson (vide = au hasard)", text: $query)
+            Text(say("Chanson")).font(.headline)
+            TextField(say("Chercher une chanson (vide = au hasard)"), text: $query)
                 .textFieldStyle(.roundedBorder)
                 .foregroundStyle(.primary)
             if let song {
@@ -339,23 +339,23 @@ struct QuizHome: View {
 
     private var options: some View {
         VStack(alignment: .leading, spacing: 12) {
-            Text("Options").font(.headline)
-            Picker("Juge", selection: $strictness) {
-                Text("Juge : \(model.state.settings.quiz.strictness.title)").tag(QuizStrictness?.none)
-                ForEach(QuizStrictness.allCases, id: \.self) { Text("Juge : \($0.title)").tag(QuizStrictness?.some($0)) }
+            Text(say("Options")).font(.headline)
+            Picker(say("Juge"), selection: $strictness) {
+                Text(say("Juge : \(model.state.settings.quiz.strictness.title)")).tag(QuizStrictness?.none)
+                ForEach(QuizStrictness.allCases, id: \.self) { Text(say("Juge : \($0.title)")).tag(QuizStrictness?.some($0)) }
             }
-            Picker("Temps", selection: $timer) {
-                Text("Temps illimité").tag(0.0)
-                ForEach([15.0, 20, 30, 45, 60], id: \.self) { Text("\(Int($0)) s pour répondre").tag($0) }
+            Picker(say("Temps"), selection: $timer) {
+                Text(say("Temps illimité")).tag(0.0)
+                ForEach([15.0, 20, 30, 45, 60], id: \.self) { Text(say("\(Int($0)) s pour répondre")).tag($0) }
             }
-            if format == .match { Toggle("Finale pour le gagnant", isOn: $finale) }
-            if format == .parcours { Toggle("Quitte ou double à la fin", isOn: $finale) }
-            if format == .ensemble { Stepper("\(rounds) manches", value: $rounds, in: 3...20) }
+            if format == .match { Toggle(say("Finale pour le gagnant"), isOn: $finale) }
+            if format == .parcours { Toggle(say("Quitte ou double à la fin"), isOn: $finale) }
+            if format == .ensemble { Stepper(say("\(rounds) manches"), value: $rounds, in: 3...20) }
             let j = model.state.settings.quiz.jokers
             let replays = model.state.settings.quiz.replaysPerSong
-            Label(format == .entrainement ? "Jokers illimités"
-                  : format == .match ? "Thèmes : \(replays) réécoute\(replays > 1 ? "s" : "") par chanson · finale : 1 joker Initiales"
-                  : "Jokers : \(j.deuxMots) Deux mots, \(j.initiales) Initiales, \(j.reecoute) Réécoute", systemImage: "sparkles")
+            Label(format == .entrainement ? say("Jokers illimités")
+                  : format == .match ? say("Thèmes : \(replays) réécoute\(replays > 1 ? "s" : "") par chanson · finale : 1 joker Initiales")
+                  : say("Jokers : \(j.deuxMots) Deux mots, \(j.initiales) Initiales, \(j.reecoute) Réécoute"), systemImage: "sparkles")
                 .font(.footnote).opacity(0.8)
         }
         .padding(16)
@@ -363,9 +363,9 @@ struct QuizHome: View {
     }
 
     private var holderLine: String {
-        guard let s = stats, let h = s.holderName else { return "Pas encore de tenant du titre : le premier choisi défend le titre." }
+        guard let s = stats, let h = s.holderName else { return say("Pas encore de tenant du titre : le premier choisi défend le titre.") }
         let w = s.holderWins ?? 0
-        return "Tenant du titre : \(h), \(w) victoire\(w > 1 ? "s" : "") · cagnotte \((s.holderCagnotte ?? 0).formatted()) pts"
+        return say("Tenant du titre : \(h), \(w) victoire\(w > 1 ? "s" : "") · cagnotte \((s.holderCagnotte ?? 0).formatted()) pts")
     }
 
     private func toggle(_ id: SingerID) {
@@ -401,20 +401,20 @@ struct QuizStatsCard: View {
     var body: some View {
         if let s = stats, s.games > 0 {
             VStack(alignment: .leading, spacing: 10) {
-                Text("Vos statistiques").font(.headline)
+                Text(say("Vos statistiques")).font(.headline)
                 Grid(alignment: .leading, horizontalSpacing: 18, verticalSpacing: 6) {
-                    GridRow { Text("Parties").opacity(0.7); Text("\(s.games)").bold() }
-                    GridRow { Text("Meilleur score").opacity(0.7); Text(s.bestScorer.map { "\(s.bestScore) (\($0))" } ?? "\(s.bestScore)").bold() }
-                    GridRow { Text("Mots justes").opacity(0.7); Text("\(Int((s.wordAccuracy * 100).rounded())) %").bold() }
-                    GridRow { Text("Plus longue série").opacity(0.7); Text(s.streakHolder.map { "\(s.longestStreak) (\($0))" } ?? "\(s.longestStreak)").bold() }
-                    if let t = s.favouriteThemes.first { GridRow { Text("Thème favori").opacity(0.7); Text(t.name).bold() } }
+                    GridRow { Text(say("Parties")).opacity(0.7); Text("\(s.games)").bold() }
+                    GridRow { Text(say("Meilleur score")).opacity(0.7); Text(s.bestScorer.map { "\(s.bestScore) (\($0))" } ?? "\(s.bestScore)").bold() }
+                    GridRow { Text(say("Mots justes")).opacity(0.7); Text("\(Int((s.wordAccuracy * 100).rounded())) %").bold() }
+                    GridRow { Text(say("Plus longue série")).opacity(0.7); Text(s.streakHolder.map { "\(s.longestStreak) (\($0))" } ?? "\(s.longestStreak)").bold() }
+                    if let t = s.favouriteThemes.first { GridRow { Text(say("Thème favori")).opacity(0.7); Text(say(t.name)).bold() } }
                     if let h = s.holderName {
-                        GridRow { Text("Tenant du titre").opacity(0.7); Text(h).bold() }
-                        GridRow { Text("Victoires").opacity(0.7); Text("\(s.holderWins ?? 0)").bold() }
-                        GridRow { Text("Sa cagnotte").opacity(0.7); Text("\((s.holderCagnotte ?? 0).formatted()) pts").bold() }
+                        GridRow { Text(say("Tenant du titre")).opacity(0.7); Text(h).bold() }
+                        GridRow { Text(say("Victoires")).opacity(0.7); Text("\(s.holderWins ?? 0)").bold() }
+                        GridRow { Text(say("Sa cagnotte")).opacity(0.7); Text("\((s.holderCagnotte ?? 0).formatted()) pts").bold() }
                     }
                     if let c = s.cagnottes?.first, c.name != s.holderName {
-                        GridRow { Text("Plus grosse cagnotte").opacity(0.7); Text("\(c.name) · \(c.count.formatted())").bold() }
+                        GridRow { Text(say("Plus grosse cagnotte")).opacity(0.7); Text("\(c.name) · \(c.count.formatted())").bold() }
                     }
                 }
                 .font(.subheadline)
@@ -452,7 +452,7 @@ struct QuizPupitre: View {
         case .intro:
             VStack(spacing: 20) {
                 QuizWordmark(size: 72)
-                Text("C'est à vous, \(q.player(playerID)?.name ?? "") !").font(.title.bold())
+                Text(say("C'est à vous, \(q.player(playerID)?.name ?? "") !")).font(.title.bold())
             }
         case .board:
             QuizThemeChoice(q: q, mine: true)
@@ -489,10 +489,10 @@ struct QuizThemeChoice: View {
 
     var body: some View {
         VStack(spacing: 24) {
-            let who = q.currentPlayerIDs.first.flatMap(q.player)?.name ?? "Le joueur"
-            Text(mine ? "\(who), choisissez un thème" : "\(who) choisit un thème…").font(.title.bold())
+            let who = q.currentPlayerIDs.first.flatMap(q.player)?.name ?? say("Le joueur")
+            Text(mine ? say("\(who), choisissez un thème") : say("\(who) choisit un thème…")).font(.title.bold())
             if q.format == .match {
-                Text("Plus le thème vaut de points, plus il manque de mots. Tout juste : les points ; une erreur : 0.").font(.callout).opacity(0.75)
+                Text(say("Plus le thème vaut de points, plus il manque de mots. Tout juste : les points ; une erreur : 0.")).font(.callout).opacity(0.75)
             }
             HStack(spacing: q.themes.count > 3 ? 12 : 24) {
                 ForEach(q.themes) { t in
@@ -503,10 +503,10 @@ struct QuizThemeChoice: View {
                                 Text("\(pts)").font(.system(size: 48, weight: .black, design: .rounded)).foregroundStyle(QuizLook.gold).monospacedDigit()
                             }
                             Image(systemName: t.symbol).font(.system(size: t.points == nil ? 56 : 30)).foregroundStyle(QuizLook.gold)
-                            Text(t.name).font(.system(size: q.themes.count > 3 ? 20 : 30, weight: .black, design: .rounded)).multilineTextAlignment(.center)
+                            Text(say(t.name)).font(.system(size: q.themes.count > 3 ? 20 : 30, weight: .black, design: .rounded)).multilineTextAlignment(.center)
                                 .lineLimit(3).minimumScaleFactor(0.7)
                             if let pts = t.points, let w = QuizEngine.themeWords[pts] {
-                                Text(w.lowerBound == w.upperBound ? "\(w.lowerBound) mots" : "\(w.lowerBound) à \(w.upperBound) mots").font(.caption.bold()).opacity(0.7)
+                                Text(w.lowerBound == w.upperBound ? say("\(w.lowerBound) mots") : say("\(w.lowerBound) à \(w.upperBound) mots")).font(.caption.bold()).opacity(0.7)
                             }
                         }
                         .frame(maxWidth: .infinity, minHeight: 240)
@@ -538,7 +538,7 @@ struct QuizVoiceControl: View {
         let level = value ?? q.voiceVolume ?? model.state.settings.quiz.originalVoice
         VStack(alignment: .leading, spacing: 10) {
             HStack {
-                Label("Voix d'origine", systemImage: "person.wave.2.fill").font(.headline)
+                Label(say("Voix d'origine"), systemImage: "person.wave.2.fill").font(.headline)
                 Spacer()
                 Text("\(Int((level * 100).rounded())) %").font(.headline.monospacedDigit()).foregroundStyle(QuizLook.gold)
             }
@@ -548,7 +548,7 @@ struct QuizVoiceControl: View {
                 Button { set(1) } label: { Image(systemName: "speaker.wave.3.fill") }.buttonStyle(.plain)
             }
             .font(.title3)
-            Text("Coupée juste avant les paroles manquantes, elle revient après.").font(.caption).opacity(0.7)
+            Text(say("Coupée juste avant les paroles manquantes, elle revient après.")).font(.caption).opacity(0.7)
         }
         .padding(16)
         .glassEffect(.regular, in: RoundedRectangle(cornerRadius: 22))
@@ -573,16 +573,16 @@ struct QuizFinaleButtons: View {
     private var parcours: some View {
         let score = q.scores[q.currentPlayerIDs.first ?? ""] ?? 0
         return VStack(spacing: 28) {
-            Text("Quitte ou double ?").font(.system(size: 44, weight: .black, design: .rounded)).foregroundStyle(QuizLook.gold)
-            Text("\(score) points en jeu : juste, ils doublent (\(score * 2)) ; une erreur, ils sont divisés par deux (\(score / 2)).")
+            Text(say("Quitte ou double ?")).font(.system(size: 44, weight: .black, design: .rounded)).foregroundStyle(QuizLook.gold)
+            Text(say("\(score) points en jeu : juste, ils doublent (\(score * 2)) ; une erreur, ils sont divisés par deux (\(score / 2))."))
                 .multilineTextAlignment(.center).font(.title3).opacity(0.85).frame(maxWidth: 560)
             HStack(spacing: 20) {
                 Button { model.send(.quizFinale(play: false)) } label: {
-                    Label("Je m'arrête (\(score))", systemImage: "hand.raised.fill").font(.title2.bold()).padding(.vertical, 14).frame(maxWidth: .infinity)
+                    Label(say("Je m'arrête (\(score))"), systemImage: "hand.raised.fill").font(.title2.bold()).padding(.vertical, 14).frame(maxWidth: .infinity)
                 }
                 .buttonStyle(.glass)
                 Button { model.send(.quizFinale(play: true)) } label: {
-                    Label("Quitte ou double", systemImage: "flame.fill").font(.title2.bold()).padding(.vertical, 14).frame(maxWidth: .infinity)
+                    Label(say("Quitte ou double"), systemImage: "flame.fill").font(.title2.bold()).padding(.vertical, 14).frame(maxWidth: .infinity)
                 }
                 .buttonStyle(.glassProminent)
                 .tint(QuizLook.gold)
@@ -596,18 +596,18 @@ struct QuizFinaleButtons: View {
         let stake = q.finaleStake ?? 0
         let double = (q.finaleStep ?? 0) >= (q.finaleValues?.count ?? 5)
         VStack(spacing: 28) {
-            Text(double ? "Quitte ou double ?" : "Je m'arrête ou je continue ?").font(.system(size: 44, weight: .black, design: .rounded)).foregroundStyle(QuizLook.gold)
+            Text(double ? say("Quitte ou double ?") : say("Je m'arrête ou je continue ?")).font(.system(size: 44, weight: .black, design: .rounded)).foregroundStyle(QuizLook.gold)
             Text(double
-                 ? "Un dernier blanc : juste, la cagnotte double (\(stake.formatted()) pts). Une erreur : la finale ne rapporte rien."
-                 : "Vous avez \(secured.formatted()) pts sécurisés. Palier suivant : \(stake.formatted()) pts. Une erreur : vous gardez \(secured.formatted()) pts.")
+                 ? say("Un dernier blanc : juste, la cagnotte double (\(stake.formatted()) pts). Une erreur : la finale ne rapporte rien.")
+                 : say("Vous avez \(secured.formatted()) pts sécurisés. Palier suivant : \(stake.formatted()) pts. Une erreur : vous gardez \(secured.formatted()) pts."))
                 .multilineTextAlignment(.center).font(.title3).opacity(0.85).frame(maxWidth: 560)
             HStack(spacing: 20) {
                 Button { model.send(.quizFinale(play: false)) } label: {
-                    Label("Je m'arrête (\(secured.formatted()))", systemImage: "hand.raised.fill").font(.title2.bold()).padding(.vertical, 14).frame(maxWidth: .infinity)
+                    Label(say("Je m'arrête (\(secured.formatted()))"), systemImage: "hand.raised.fill").font(.title2.bold()).padding(.vertical, 14).frame(maxWidth: .infinity)
                 }
                 .buttonStyle(.glass)
                 Button { model.send(.quizFinale(play: true)) } label: {
-                    Label(double ? "Quitte ou double" : "Je continue", systemImage: "flame.fill").font(.title2.bold()).padding(.vertical, 14).frame(maxWidth: .infinity)
+                    Label(double ? say("Quitte ou double") : say("Je continue"), systemImage: "flame.fill").font(.title2.bold()).padding(.vertical, 14).frame(maxWidth: .infinity)
                 }
                 .buttonStyle(.glassProminent)
                 .tint(QuizLook.gold)
@@ -624,14 +624,14 @@ struct QuizSongChoicePane: View {
     @Environment(PadModel.self) private var model
 
     var body: some View {
-        let who = q.currentPlayerIDs.first.flatMap(q.player)?.name ?? "Le joueur"
+        let who = q.currentPlayerIDs.first.flatMap(q.player)?.name ?? say("Le joueur")
         VStack(spacing: 24) {
             if let t = q.themes.first(where: { $0.id == q.chosenThemeID }) {
-                Text("\(t.name) · \(t.points ?? 0) points").font(.title2.bold()).foregroundStyle(QuizLook.gold)
+                Text(say("\(t.name) · \(t.points ?? 0) points")).font(.title2.bold()).foregroundStyle(QuizLook.gold)
             } else if q.stage == .finale {
-                Text("La finale").font(.title2.bold()).foregroundStyle(QuizLook.gold)
+                Text(say("La finale")).font(.title2.bold()).foregroundStyle(QuizLook.gold)
             }
-            Text(mine ? "\(who), choisissez votre chanson" : "\(who) choisit sa chanson…").font(.title.bold())
+            Text(mine ? say("\(who), choisissez votre chanson") : say("\(who) choisit sa chanson…")).font(.title.bold())
             HStack(spacing: 24) {
                 ForEach(q.songChoices ?? []) { song in
                     Button { model.send(.quizChooseTheme(themeID: "song-\(song.id)")) } label: {
@@ -661,19 +661,19 @@ struct QuizIsolatedScreen: View {
     var body: some View {
         VStack(spacing: 30) {
             Image(systemName: "eye.slash.fill").font(.system(size: 90, weight: .semibold)).foregroundStyle(QuizLook.gold)
-            Text("Vous êtes isolé, ne regardez pas").font(.system(size: 46, weight: .black, design: .rounded)).multilineTextAlignment(.center)
-            Text("\(q.player(playerID)?.name ?? "") chantera la même chanson juste après.\nTournez-vous et attendez votre tour.")
+            Text(say("Vous êtes isolé, ne regardez pas")).font(.system(size: 46, weight: .black, design: .rounded)).multilineTextAlignment(.center)
+            Text(say("\(q.player(playerID)?.name ?? "") chantera la même chanson juste après.\nTournez-vous et attendez votre tour."))
                 .font(.title3).opacity(0.8).multilineTextAlignment(.center)
             // One tablet for both players: the one who sings now takes it.
             ForEach(q.currentPlayerIDs.compactMap(q.player).filter { $0.padID == nil }) { p in
                 Button { model.send(.quizClaim(playerID: p.id)) } label: {
-                    Label("C'est à moi de chanter : \(p.name)", systemImage: "hand.raised.fill")
+                    Label(say("C'est à moi de chanter : \(p.name)"), systemImage: "hand.raised.fill")
                 }
                 .buttonStyle(.glassProminent)
             }
             if model.isHost {
                 Button { model.send(.quizControl(q.paused ? .resume : .pause)) } label: {
-                    Label(q.paused ? "Reprendre" : "Pause", systemImage: q.paused ? "play.fill" : "pause.fill")
+                    Label(q.paused ? say("Reprendre") : say("Pause"), systemImage: q.paused ? "play.fill" : "pause.fill")
                 }
                 .buttonStyle(.glass)
                 .padding(.top, 20)
@@ -794,17 +794,17 @@ struct QuizAnswerPane: View {
 
     @ViewBuilder private func listeningRow(open: Bool) -> some View {
         if q.phase == .locked || q.guesses[playerID]?.locked == true, q.verdicts == nil {
-            Label("Réponse validée", systemImage: "lock.fill").font(.title3.bold()).foregroundStyle(QuizLook.gold)
+            Label(say("Réponse validée"), systemImage: "lock.fill").font(.title3.bold()).foregroundStyle(QuizLook.gold)
         } else if open {
             HStack(spacing: 14) {
                 if q.recognition?.typingOnly == true {
-                    Label("Touchez une case pour écrire", systemImage: "keyboard")
+                    Label(say("Touchez une case pour écrire"), systemImage: "keyboard")
                 } else {
                     TimelineView(.animation(minimumInterval: 1 / 15)) { _ in
                         MicLevelBar(level: model.phoneMicOn ? CGFloat(model.phoneMic.level) : 0)
                     }
                     .frame(width: 120, height: 10)
-                    Text(q.listening[playerID] == true ? "J'écoute…" : "Chantez la suite !").font(.headline)
+                    Text(q.listening[playerID] == true ? say("J'écoute…") : say("Chantez la suite !")).font(.headline)
                     let heard = model.quizTranscripts[playerID]?.words.filter { !$0.isEmpty } ?? []
                     if !heard.isEmpty {
                         Text("« \(heard.joined(separator: " ")) »").italic().opacity(0.75).lineLimit(1)
@@ -814,7 +814,7 @@ struct QuizAnswerPane: View {
             .padding(.horizontal, 20).padding(.vertical, 12)
             .glassEffect(.regular, in: .capsule)
             if editing == nil {
-                Text("Un mot mal compris ? Touchez sa case pour le corriger, puis « Je valide mes paroles ».").font(.callout).opacity(0.7)
+                Text(say("Un mot mal compris ? Touchez sa case pour le corriger, puis « Je valide mes paroles ».")).font(.callout).opacity(0.7)
             }
         }
     }
@@ -864,9 +864,9 @@ struct QuizSideColumn: View {
                 if q.blank != nil, ![.board, .intro, .finaleOffer, .songChoice, .roundIntro].contains(q.phase) {
                     jokers(open: open)
                     HStack(spacing: 10) {
-                        Button { model.send(.quizResing(playerID: playerID)) } label: { Label("Rechanter", systemImage: "mic.fill").frame(maxWidth: .infinity) }
+                        Button { model.send(.quizResing(playerID: playerID)) } label: { Label(say("Rechanter"), systemImage: "mic.fill").frame(maxWidth: .infinity) }
                         Button { model.send(.quizGuess(.init(words: Array(repeating: "", count: q.blank?.wordCount ?? 0), playerID: playerID))) } label: {
-                            Label("Effacer", systemImage: "delete.left").frame(maxWidth: .infinity)
+                            Label(say("Effacer"), systemImage: "delete.left").frame(maxWidth: .infinity)
                         }
                     }
                     .buttonStyle(.glass)
@@ -921,7 +921,7 @@ struct HoldToLockButton: View {
             Capsule().fill(locked ? QuizLook.gold.opacity(0.35) : QuizLook.gold)
             Capsule().trim(from: 0, to: fill).stroke(.white, style: StrokeStyle(lineWidth: 5, lineCap: .round))
                 .padding(3)
-            Label(locked ? "Validé" : "Je valide mes paroles", systemImage: locked ? "lock.fill" : "checkmark.seal.fill")
+            Label(locked ? say("Validé") : say("Je valide mes paroles"), systemImage: locked ? "lock.fill" : "checkmark.seal.fill")
                 .font(.title2.weight(.heavy))
                 .foregroundStyle(.black.opacity(0.85))
         }
@@ -998,10 +998,10 @@ struct QuizSpectator: View {
         let free = q.players.filter { $0.padID == nil }
         if !free.isEmpty {
             VStack(alignment: .leading, spacing: 8) {
-                Text("Vous jouez ?").font(.headline)
+                Text(say("Vous jouez ?")).font(.headline)
                 ForEach(free) { p in
                     Button { model.send(.quizClaim(playerID: p.id)) } label: {
-                        Label("C'est moi : \(p.name)", systemImage: "hand.raised.fill").frame(maxWidth: .infinity)
+                        Label(say("C'est moi : \(p.name)"), systemImage: "hand.raised.fill").frame(maxWidth: .infinity)
                     }
                     .buttonStyle(.glassProminent)
                     .tint(Color(hex: p.colorHex))
@@ -1018,23 +1018,23 @@ struct QuizHostTools: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
-            Text("Hôte").font(.headline)
+            Text(say("Hôte")).font(.headline)
             Grid(horizontalSpacing: 8, verticalSpacing: 8) {
                 GridRow {
-                    button(q.paused ? "Reprendre" : "Pause", q.paused ? "play.fill" : "pause.fill") { model.send(.quizControl(q.paused ? .resume : .pause)) }
-                    button("Suivant", "chevron.right.2") { model.send(.quizControl(.next)) }
+                    button(q.paused ? say("Reprendre") : say("Pause"), q.paused ? "play.fill" : "pause.fill") { model.send(.quizControl(q.paused ? .resume : .pause)) }
+                    button(say("Suivant"), "chevron.right.2") { model.send(.quizControl(.next)) }
                 }
                 GridRow {
-                    button("Rejouer", "arrow.counterclockwise") { model.send(.quizControl(.replay)) }
-                    button("Passer", "forward.fill") { model.send(.quizControl(.skip)) }
+                    button(say("Rejouer"), "arrow.counterclockwise") { model.send(.quizControl(.replay)) }
+                    button(say("Passer"), "forward.fill") { model.send(.quizControl(.skip)) }
                 }
                 GridRow {
                     if q.phase.answering {
-                        button("Tout valider", "lock.fill") { model.send(.quizLock(playerID: nil)) }
+                        button(say("Tout valider"), "lock.fill") { model.send(.quizLock(playerID: nil)) }
                     } else {
                         Color.clear.frame(height: 1)
                     }
-                    button("Terminer", "stop.fill", role: .destructive) { model.send(.quizControl(.end)) }
+                    button(say("Terminer"), "stop.fill", role: .destructive) { model.send(.quizControl(.end)) }
                 }
             }
             if q.verdicts != nil { referee }
@@ -1052,7 +1052,7 @@ struct QuizHostTools: View {
     private var referee: some View {
         let ids = q.format == .ensemble ? q.players.map(\.id) : q.currentPlayerIDs
         return VStack(alignment: .leading, spacing: 8) {
-            Text("Arbitre : touchez un mot pour changer le verdict").font(.caption).opacity(0.75)
+            Text(say("Arbitre : touchez un mot pour changer le verdict")).font(.caption).opacity(0.75)
             ForEach(ids, id: \.self) { id in
                 let words = q.guesses[id]?.words ?? []
                 let v = q.verdicts?[id] ?? []
@@ -1090,7 +1090,7 @@ struct QuizPostGame: View {
         HStack(alignment: .top, spacing: 24) {
             VStack(alignment: .leading, spacing: 18) {
                 QuizWordmark(size: 48)
-                if let t = q.title {
+                if let t = q.title.map(say) {
                     Text(t).font(.system(size: 36, weight: .black, design: .rounded)).foregroundStyle(QuizLook.gold)
                 }
                 ForEach(Array(ranked.enumerated()), id: \.element.id) { i, p in
@@ -1112,33 +1112,33 @@ struct QuizPostGame: View {
                 }
                 if q.format == .match, let c = q.champion {
                     VStack(alignment: .leading, spacing: 6) {
-                        Label("\(c.name) : tenant du titre, \(c.streak) victoire\(c.streak > 1 ? "s" : "")", systemImage: "crown.fill").font(.title3.bold())
+                        Label(say("\(c.name) : tenant du titre, \(c.streak) victoire\(c.streak > 1 ? "s" : "")"), systemImage: "crown.fill").font(.title3.bold())
                         if q.stage == .finale {
-                            Text("Finale : \((q.finaleSecured ?? 0).formatted()) pts gagnés").font(.headline).foregroundStyle(QuizLook.gold)
+                            Text(say("Finale : \((q.finaleSecured ?? 0).formatted()) pts gagnés")).font(.headline).foregroundStyle(QuizLook.gold)
                         }
-                        Text("Cagnotte : \((c.cagnotte ?? 0).formatted()) pts").font(.headline).opacity(0.85)
+                        Text(say("Cagnotte : \((c.cagnotte ?? 0).formatted()) pts")).font(.headline).opacity(0.85)
                     }
                     .padding(14)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .glassEffect(.regular.tint(QuizLook.gold.opacity(0.15)), in: RoundedRectangle(cornerRadius: 20))
                 }
                 HStack(spacing: 12) {
-                    Button(action: newGame) { Label("Nouvelle partie", systemImage: "arrow.clockwise").font(.title3.bold()).padding(.vertical, 6) }
+                    Button(action: newGame) { Label(say("Nouvelle partie"), systemImage: "arrow.clockwise").font(.title3.bold()).padding(.vertical, 6) }
                         .buttonStyle(.glassProminent).tint(QuizLook.gold)
                     if model.canControlLive {
-                        Button { model.send(.setMode(.karaoke)) } label: { Label("Revenir au karaoké", systemImage: "music.mic").font(.title3).padding(.vertical, 6) }.buttonStyle(.glass)
+                        Button { model.send(.setMode(.karaoke)) } label: { Label(say("Revenir au karaoké"), systemImage: "music.mic").font(.title3).padding(.vertical, 6) }.buttonStyle(.glass)
                     }
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             VStack(alignment: .leading, spacing: 12) {
-                Text("Toutes vos parties").font(.headline)
+                Text(say("Toutes vos parties")).font(.headline)
                 if let s = stats {
-                    tile("\(Int((s.wordAccuracy * 100).rounded())) %", "de mots justes", 0)
-                    tile("\(Int((s.roundAccuracy * 100).rounded())) %", "de manches réussies", 1)
-                    tile("\(s.jokersUsed)", "jokers utilisés", 2)
-                    if let t = s.averageSecondsToLock { tile(String(format: "%.1f s", t), "pour valider, en moyenne", 3) }
-                    tile("\(s.longestStreak)", s.streakHolder.map { "plus longue série (\($0))" } ?? "plus longue série", 4)
+                    tile("\(Int((s.wordAccuracy * 100).rounded())) %", say("de mots justes"), 0)
+                    tile("\(Int((s.roundAccuracy * 100).rounded())) %", say("de manches réussies"), 1)
+                    tile("\(s.jokersUsed)", say("jokers utilisés"), 2)
+                    if let t = s.averageSecondsToLock { tile(String(format: "%.1f s", t), say("pour valider, en moyenne"), 3) }
+                    tile("\(s.longestStreak)", s.streakHolder.map { say("plus longue série (\($0))") } ?? say("plus longue série"), 4)
                 } else {
                     ProgressView()
                 }

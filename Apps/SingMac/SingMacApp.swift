@@ -64,6 +64,7 @@ final class AppModel {
             NotificationCenter.default.addObserver(forName: NSApplication.willTerminateNotification, object: nil, queue: .main) { _ in
                 MainActor.assumeIsolated { h.clearResumePoint(); h.flushSettings() }
             }
+            tv.onVisible = { h.tvVisible = $0 }
             await h.start()
             if UserDefaults.standard.bool(forKey: "tvVisible") || NSScreen.screens.count > 1 { showTV() }
             if h.songs.isEmpty, let samples = ProcessInfo.processInfo.environment["SING_SAMPLES"] {

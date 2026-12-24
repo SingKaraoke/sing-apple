@@ -100,6 +100,7 @@ public struct PartySettingsSections: View {
             Toggle("Countdown before each song", isOn: $settings.playback.countdownBetweenSongs)
             Toggle("Play the next song automatically", isOn: $settings.playback.autoAdvance)
             Toggle("Play the original when stems are not ready", isOn: $settings.playback.playOriginalWhenNotReady)
+            Toggle("A ready song goes before one still being prepared", isOn: $settings.queue.readyFirst)
             Toggle("Singers take turns in the queue", isOn: $settings.queue.fairRotation)
             Toggle("Queue a crowd favourite when the queue runs dry", isOn: $settings.queue.autoFill)
             Picker("Scoring", selection: $settings.playback.difficulty) {
@@ -163,74 +164,74 @@ public struct QuizSettingsSections: View {
     public var body: some View {
         Section {
             if let system {
-                Toggle("Demander le mode à l'ouverture", isOn: system.askModeAtLaunch)
+                Toggle(say("Demander le mode à l'ouverture"), isOn: system.askModeAtLaunch)
             }
-            Toggle("Passer au quiz après la chanson en cours", isOn: $quiz.switchAfterSong)
-            Stepper("Le Match : \(quiz.replaysPerSong) réécoute\(quiz.replaysPerSong > 1 ? "s" : "") par chanson", value: $quiz.replaysPerSong, in: 0...3)
-            Stepper("Chanson commune : jusqu'à \(quiz.commonMaxWords) mots", value: $quiz.commonMaxWords, in: 15...80, step: 5)
-            Toggle("Finale pour le gagnant du Match", isOn: $quiz.finale)
-            Toggle("Quitte ou double après le dernier palier", isOn: $quiz.doubleOrNothing)
+            Toggle(say("Passer au quiz après la chanson en cours"), isOn: $quiz.switchAfterSong)
+            Stepper(say("Le Match : \(quiz.replaysPerSong) réécoute\(quiz.replaysPerSong > 1 ? "s" : "") par chanson"), value: $quiz.replaysPerSong, in: 0...3)
+            Stepper(say("Chanson commune : jusqu'à \(quiz.commonMaxWords) mots"), value: $quiz.commonMaxWords, in: 15...80, step: 5)
+            Toggle(say("Finale pour le gagnant du Match"), isOn: $quiz.finale)
+            Toggle(say("Quitte ou double après le dernier palier"), isOn: $quiz.doubleOrNothing)
                 .disabled(!quiz.finale)
-            Toggle("Défi du tenant du titre après un Parcours", isOn: $quiz.championChallenge)
+            Toggle(say("Défi du tenant du titre après un Parcours"), isOn: $quiz.championChallenge)
             VStack(alignment: .leading) {
-                Text("Voix d'origine avant le blanc : \(Int((quiz.originalVoice * 100).rounded())) %")
+                Text(say("Voix d'origine avant le blanc : \(Int((quiz.originalVoice * 100).rounded())) %"))
                 Slider(value: $quiz.originalVoice, in: 0...1, step: 0.05)
-                Text("Réglable aussi pendant la partie ; la voix disparaît juste avant les paroles manquantes.").font(.caption).foregroundStyle(.secondary)
+                Text(say("Réglable aussi pendant la partie ; la voix disparaît juste avant les paroles manquantes.")).font(.caption).foregroundStyle(.secondary)
             }
-            Picker("Niveaux du Parcours et de Tous ensemble", selection: $quiz.levels) {
-                Text("10 à 30 (court)").tag([10, 20, 30])
-                Text("10 à 50").tag([10, 20, 30, 40, 50])
+            Picker(say("Niveaux du Parcours et de Tous ensemble"), selection: $quiz.levels) {
+                Text(say("10 à 30 (court)")).tag([10, 20, 30])
+                Text(say("10 à 50")).tag([10, 20, 30, 40, 50])
             }
-            Stepper("Tous ensemble : \(quiz.partyRounds) manches", value: $quiz.partyRounds, in: 3...20)
-            Toggle("Points partiels (mots justes)", isOn: $quiz.partialPoints)
-        } header: { Text("La Suite !") }
-        Section("Réponses") {
-            Picker("Juge", selection: $quiz.strictness) {
-                Text("Strict : mot pour mot").tag(QuizStrictness.strict)
-                Text("Juste : même son").tag(QuizStrictness.fair)
-                Text("Indulgent : petites fautes").tag(QuizStrictness.lenient)
+            Stepper(say("Tous ensemble : \(quiz.partyRounds) manches"), value: $quiz.partyRounds, in: 3...20)
+            Toggle(say("Points partiels (mots justes)"), isOn: $quiz.partialPoints)
+        } header: { Text(say("La Suite !")) }
+        Section(say("Réponses")) {
+            Picker(say("Juge"), selection: $quiz.strictness) {
+                Text(say("Strict : mot pour mot")).tag(QuizStrictness.strict)
+                Text(say("Juste : même son")).tag(QuizStrictness.fair)
+                Text(say("Indulgent : petites fautes")).tag(QuizStrictness.lenient)
             }
-            Picker("Temps pour répondre", selection: $quiz.answerSeconds) {
-                Text("Illimité").tag(0.0)
+            Picker(say("Temps pour répondre"), selection: $quiz.answerSeconds) {
+                Text(say("Illimité")).tag(0.0)
                 ForEach([15.0, 20, 30, 45, 60], id: \.self) { Text("\(Int($0)) s").tag($0) }
             }
-            Toggle("Valider en maintenant le bouton", isOn: $quiz.holdToLock)
-            Toggle("Montrer le nombre de lettres", isOn: $quiz.showLetterCount)
-            Toggle("Montrer la réponse en direct sur la TV", isOn: $quiz.showLiveGuessOnTV)
-            Stepper("Tous ensemble, joker Deux mots : \(quiz.jokers.deuxMots)", value: $quiz.jokers.deuxMots, in: 0...5)
-            Stepper("Joker Initiales : \(quiz.jokers.initiales)", value: $quiz.jokers.initiales, in: 0...5)
-            Stepper("Joker Réécoute : \(quiz.jokers.reecoute)", value: $quiz.jokers.reecoute, in: 0...5)
+            Toggle(say("Valider en maintenant le bouton"), isOn: $quiz.holdToLock)
+            Toggle(say("Montrer le nombre de lettres"), isOn: $quiz.showLetterCount)
+            Toggle(say("Montrer la réponse en direct sur la TV"), isOn: $quiz.showLiveGuessOnTV)
+            Stepper(say("Tous ensemble, joker Deux mots : \(quiz.jokers.deuxMots)"), value: $quiz.jokers.deuxMots, in: 0...5)
+            Stepper(say("Joker Initiales : \(quiz.jokers.initiales)"), value: $quiz.jokers.initiales, in: 0...5)
+            Stepper(say("Joker Réécoute : \(quiz.jokers.reecoute)"), value: $quiz.jokers.reecoute, in: 0...5)
         }
         Section {
-            Picker("Révélation", selection: $quiz.revealPace) {
-                Text("Mot par mot, avec suspense").tag(QuizRevealPace.suspense)
-                Text("Tout d'un coup").tag(QuizRevealPace.quick)
+            Picker(say("Révélation"), selection: $quiz.revealPace) {
+                Text(say("Mot par mot, avec suspense")).tag(QuizRevealPace.suspense)
+                Text(say("Tout d'un coup")).tag(QuizRevealPace.quick)
             }
-            Toggle("Arrêt façon bande magnétique", isOn: $quiz.tapeStop)
-            Toggle("Projecteurs sur la TV", isOn: $quiz.spotlights)
-            Picker("Musique avant le blanc", selection: $quiz.leadInSeconds) {
+            Toggle(say("Arrêt façon bande magnétique"), isOn: $quiz.tapeStop)
+            Toggle(say("Projecteurs sur la TV"), isOn: $quiz.spotlights)
+            Picker(say("Musique avant le blanc"), selection: $quiz.leadInSeconds) {
                 Text("20 s").tag(20.0)
                 Text("30 s").tag(30.0)
                 Text("40 s").tag(40.0)
                 Text("60 s").tag(60.0)
             }
-            Picker("La suite après la réponse", selection: $quiz.playOutSeconds) {
+            Picker(say("La suite après la réponse"), selection: $quiz.playOutSeconds) {
                 Text("10 s").tag(10.0)
                 Text("20 s").tag(20.0)
                 Text("30 s").tag(30.0)
             }
             VStack(alignment: .leading) {
-                Text("Volume des sons du quiz : \(Int(quiz.soundsVolume * 100)) %")
+                Text(say("Volume des sons du quiz : \(Int(quiz.soundsVolume * 100)) %"))
                 Slider(value: $quiz.soundsVolume, in: 0...1)
             }
-            Picker("Ne pas reprendre une chanson avant", selection: $quiz.avoidRepeatsDays) {
-                Text("Pas de limite").tag(0.0)
-                Text("7 jours").tag(7.0)
-                Text("30 jours").tag(30.0)
-                Text("90 jours").tag(90.0)
+            Picker(say("Ne pas reprendre une chanson avant"), selection: $quiz.avoidRepeatsDays) {
+                Text(say("Pas de limite")).tag(0.0)
+                Text(say("7 jours")).tag(7.0)
+                Text(say("30 jours")).tag(30.0)
+                Text(say("90 jours")).tag(90.0)
             }
-        } header: { Text("Spectacle") } footer: {
-            Text("La reconnaissance vocale tourne sur le Mac, sans internet une fois le modèle de dictée téléchargé.")
+        } header: { Text(say("Spectacle")) } footer: {
+            Text(say("La reconnaissance vocale tourne sur le Mac, sans internet une fois le modèle de dictée téléchargé."))
         }
     }
 }

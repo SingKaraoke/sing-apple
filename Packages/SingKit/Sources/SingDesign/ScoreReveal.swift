@@ -95,8 +95,8 @@ struct ScoreRevealStage: View {
                     }
                 }
             }
-            Text(result.title).font(.system(size: 60 * scale, weight: .black)).reveal(appear(t, at: ScoreShow.text))
-            Text(result.comment).font(.system(size: 24 * scale)).opacity(0.8).multilineTextAlignment(.center).reveal(appear(t, at: ScoreShow.text + 0.3))
+            Text(HostWords.show(result.title)).font(.system(size: 60 * scale, weight: .black)).reveal(appear(t, at: ScoreShow.text))
+            Text(HostWords.show(result.comment)).font(.system(size: 24 * scale)).opacity(0.8).multilineTextAlignment(.center).reveal(appear(t, at: ScoreShow.text + 0.3))
         }
     }
 
@@ -106,7 +106,7 @@ struct ScoreRevealStage: View {
                 ForEach(Array(result.categories.enumerated()), id: \.offset) { i, c in
                     let a = appear(t, at: ScoreShow.details + Double(i) * 0.15)
                     VStack(alignment: .leading, spacing: 12 * scale) {
-                        Text(c.name.uppercased()).font(.system(size: 17 * scale, weight: .bold)).opacity(0.75)
+                        Text(HostWords.show(c.name).uppercased()).font(.system(size: 17 * scale, weight: .bold)).opacity(0.75)
                         Text("\(c.value)").font(.system(size: 64 * scale, weight: .black, design: .rounded))
                         GeometryReader { g in
                             Capsule().fill(.white.opacity(0.16)).overlay(alignment: .leading) {
@@ -114,7 +114,7 @@ struct ScoreRevealStage: View {
                             }
                         }
                         .frame(height: 8 * scale)
-                        Text(c.note).font(.system(size: 17 * scale)).opacity(0.7).lineLimit(2)
+                        Text(HostWords.show(c.note)).font(.system(size: 17 * scale)).opacity(0.7).lineLimit(2)
                     }
                     .padding(24 * scale)
                     .glassEffect(.regular, in: RoundedRectangle(cornerRadius: 30 * scale))
@@ -124,7 +124,7 @@ struct ScoreRevealStage: View {
             if !result.badges.isEmpty {
                 HStack(spacing: 14 * scale) {
                     ForEach(result.badges, id: \.self) { b in
-                        Text(b).font(.system(size: 22 * scale, weight: .bold))
+                        Text(HostWords.show(b)).font(.system(size: 22 * scale, weight: .bold))
                             .padding(.horizontal, 24 * scale).padding(.vertical, 12 * scale)
                             .glassEffect(.regular.tint(color.opacity(0.4)), in: .capsule)
                     }

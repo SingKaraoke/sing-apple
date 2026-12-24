@@ -96,7 +96,7 @@ public struct StorageDashboard: View {
                 HStack {
                     Circle().fill(Self.colors[c.id] ?? .gray).frame(width: 10, height: 10)
                     VStack(alignment: .leading) {
-                        Text(c.name)
+                        Text(HostWords.show(c.name))
                         Text(c.items == 1 ? "1 item" : "\(c.items) items").font(.caption).foregroundStyle(.secondary)
                     }
                     Spacer()

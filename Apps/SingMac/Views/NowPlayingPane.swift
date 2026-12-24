@@ -168,6 +168,7 @@ private struct QuickStart: View {
     @Environment(AppModel.self) private var app
     @State private var songs: [SongSummary] = []
     @State private var queueFor: SongSummary?
+    @State private var checking = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 20) {
@@ -182,6 +183,7 @@ private struct QuickStart: View {
                     Text("What shall we sing?").font(.system(size: 34, weight: .bold))
                     Text("Pick a song here, in the library or from a phone.").font(.title3).opacity(0.75)
                 }
+                Button { checking = true } label: { Label("Sound check", systemImage: "waveform.badge.mic") }.buttonStyle(.glass).controlSize(.large).padding(.top, 6)
             }
             if songs.isEmpty {
                 Button { app.pane = .library } label: { Label("Open the library", systemImage: "square.stack") }.buttonStyle(.glassProminent).controlSize(.large)
@@ -197,6 +199,7 @@ private struct QuickStart: View {
             songs = (shelves.first { $0.kind == .mostSung && $0.songs.count >= 4 } ?? shelves.first { $0.kind == .ready } ?? shelves.first)?.songs.prefix(10).map { $0 } ?? []
         }
         .sheet(item: $queueFor) { QueueSheet(host: host, song: $0) }
+        .sheet(isPresented: $checking) { SoundCheckSheet(host: host) }
     }
 }
 

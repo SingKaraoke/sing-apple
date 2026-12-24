@@ -126,7 +126,7 @@ struct SongSheet: View {
                         }
                         .buttonStyle(.glass)
                         if let k = smartKey, k.semitones != 0 {
-                            Label(k.reason, systemImage: "music.note").font(.callout).foregroundStyle(.secondary)
+                            Label(HostWords.show(k.reason), systemImage: "music.note").font(.callout).foregroundStyle(.secondary)
                         }
                     }
                     VStack(alignment: .leading, spacing: 10) {
@@ -254,7 +254,7 @@ struct SuggestionsView: View {
             }
             Section {
                 ForEach(items) { s in
-                    Button { selected = s.song } label: { SongRow(song: s.song, detail: s.reason) }.buttonStyle(.plain)
+                    Button { selected = s.song } label: { SongRow(song: s.song, detail: HostWords.show(s.reason)) }.buttonStyle(.plain)
                 }
             }
         }
@@ -316,7 +316,7 @@ struct StatsView: View {
                 if let r = model.state.recap ?? recap {
                     card(r.name ?? "Last party, \(r.startedAt.formatted(date: .abbreviated, time: .omitted))") {
                         Text("\(r.songs) songs · \(r.minutes) minutes · \(r.singers) singers").font(.title3.bold())
-                        ForEach(r.highlights, id: \.self) { Text($0) }
+                        ForEach(r.highlights, id: \.self) { Text(HostWords.show($0)) }
                     }
                 }
                 if let mine {
