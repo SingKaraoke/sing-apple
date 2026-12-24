@@ -99,7 +99,7 @@ struct SeekBar: View {
                 }
                 .controlSize(.small)
                 .tint(.white)
-                Text("-" + Self.time(length - at)).frame(width: 44, alignment: .leading)
+                Text(host.nowPlaying.entry == nil ? "0:00" : "-" + Self.time(length - at)).frame(width: 44, alignment: .leading)
             }
             .font(.caption.monospacedDigit())
             .foregroundStyle(.secondary)

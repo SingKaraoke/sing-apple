@@ -13,6 +13,7 @@ struct SingMacApp: App {
             RootView()
                 .environment(app)
                 .environment(\.singTheme, app.theme)
+                .tint(app.theme.accent)
                 .frame(minWidth: 1080, minHeight: 680)
                 .task { await app.start() }
         }

@@ -177,8 +177,8 @@ struct DownloadsPane: View {
 
 @MainActor private func requestDownloadStatus(_ id: String, host: HostController) -> String {
     if let item = host.antraDownloads.items.first(where: { $0.id == id }) { return item.detail }
-    if !host.antraDownloads.enabled { return "Automatic Antra downloads are off" }
-    return "No Antra job is queued for this request"
+    if !host.antraDownloads.enabled { return String(localized: "Automatic Antra downloads are off") }
+    return String(localized: "No Antra job is queued for this request")
 }
 
 struct SingersPane: View {
@@ -344,16 +344,18 @@ struct PadsPane: View {
                     }
                 }
                 Form {
-                    AuditLogSection(entries: audit)
                     PadListSection(pads: pads) { p in Task { await host.revokePad(p.id); pads = await host.padList() } }
                     Section {
                         Text("Address: \(host.hostJoinURL.replacingOccurrences(of: "sing://", with: "").components(separatedBy: "?").first ?? "")").font(.caption).foregroundStyle(.secondary).textSelection(.enabled)
                         Button("Unpair every device", role: .destructive) { Task { await host.revokeAllPads(); pads = await host.padList() } }
                     }
+                    AuditLogSection(entries: Array(audit.prefix(20)))
                 }
                 .formStyle(.grouped)
+                .scrollContentBackground(.hidden)
                 .scrollDisabled(true)
-                .frame(minHeight: CGFloat(220 + max(1, pads.count) * 52 + min(60, audit.count) * 44))
+                .padding(.horizontal, -20)
+                .frame(maxWidth: .infinity, minHeight: CGFloat(220 + max(1, pads.count) * 52 + min(20, audit.count) * 50))
             }
             .padding(24)
         }

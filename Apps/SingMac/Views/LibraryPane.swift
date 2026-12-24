@@ -90,7 +90,6 @@ struct LibraryPane: View {
             }
         }
         .navigationTitle("Library")
-        .navigationSubtitle("\(host.songs.count) songs")
     }
 
     private var shown: [SongSummary] {

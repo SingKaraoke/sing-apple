@@ -317,12 +317,32 @@
         }
       }
     },
+    "A specific song search or a song request is added to a persistent queue. Sing! waits for Antra’s queue, downloads the FLAC, and imports it automatically.": {
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Une recherche précise ou une demande de chanson rejoint une file conservée. Sing! attend son tour chez Antra, télécharge le FLAC et l'importe tout seul."
+          }
+        }
+      }
+    },
     "AI models": {
       "localizations": {
         "fr": {
           "stringUnit": {
             "state": "translated",
             "value": "Modèles d'IA"
+          }
+        }
+      }
+    },
+    "Access and privacy": {
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Accès et confidentialité"
           }
         }
       }
@@ -377,6 +397,16 @@
         }
       }
     },
+    "Add music files or a folder": {
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ajouter des fichiers ou un dossier"
+          }
+        }
+      }
+    },
     "Add to Queue": {
       "localizations": {
         "fr": {
@@ -417,6 +447,26 @@
         }
       }
     },
+    "All genres": {
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tous les genres"
+          }
+        }
+      }
+    },
+    "All languages": {
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Toutes les langues"
+          }
+        }
+      }
+    },
     "All songs": {
       "localizations": {
         "fr": {
@@ -443,6 +493,46 @@
           "stringUnit": {
             "state": "translated",
             "value": "Autoriser la suppression auto des pistes"
+          }
+        }
+      }
+    },
+    "Antra download queue": {
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "File de téléchargement Antra"
+          }
+        }
+      }
+    },
+    "Antra password": {
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mot de passe Antra"
+          }
+        }
+      }
+    },
+    "Antra queue · FLAC downloads are imported automatically": {
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "File Antra · les FLAC téléchargés sont importés automatiquement"
+          }
+        }
+      }
+    },
+    "Antra username": {
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Identifiant Antra"
           }
         }
       }
@@ -497,6 +587,36 @@
         }
       }
     },
+    "Automatic Antra downloads are off": {
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Téléchargements automatiques Antra désactivés"
+          }
+        }
+      }
+    },
+    "Automatic Antra downloads are off.": {
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Les téléchargements automatiques Antra sont désactivés."
+          }
+        }
+      }
+    },
+    "Automatic song downloads": {
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Téléchargement automatique des chansons"
+          }
+        }
+      }
+    },
     "Back up now": {
       "localizations": {
         "fr": {
@@ -533,6 +653,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Sauvegardes"
+          }
+        }
+      }
+    },
+    "Backups and upkeep": {
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sauvegardes et entretien"
           }
         }
       }
@@ -843,6 +973,16 @@
         }
       }
     },
+    "Covers": {
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pochettes"
+          }
+        }
+      }
+    },
     "Create": {
       "localizations": {
         "fr": {
@@ -913,6 +1053,36 @@
         }
       }
     },
+    "Device server off": {
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Connexion des appareils arrêtée"
+          }
+        }
+      }
+    },
+    "Devices": {
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Appareils"
+          }
+        }
+      }
+    },
+    "Devices can connect": {
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Les appareils peuvent se connecter"
+          }
+        }
+      }
+    },
     "Disconnect from this Mac": {
       "localizations": {
         "fr": {
@@ -933,12 +1103,62 @@
         }
       }
     },
+    "Double-click to reset": {
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Double-clic pour réinitialiser"
+          }
+        }
+      }
+    },
+    "Download missing songs from Antra": {
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Télécharger les chansons manquantes avec Antra"
+          }
+        }
+      }
+    },
+    "Downloads": {
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Téléchargements"
+          }
+        }
+      }
+    },
     "Drop audio files or folders here (MP3, FLAC, WAV, AAC, ALAC).": {
       "localizations": {
         "fr": {
           "stringUnit": {
             "state": "translated",
             "value": "Déposez ici des fichiers audio ou des dossiers (MP3, FLAC, WAV, AAC, ALAC)."
+          }
+        }
+      }
+    },
+    "Drop to add to the library": {
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Déposez pour ajouter à la bibliothèque"
+          }
+        }
+      }
+    },
+    "Duet": {
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Duo"
           }
         }
       }
@@ -963,12 +1183,32 @@
         }
       }
     },
+    "Duets": {
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Duos"
+          }
+        }
+      }
+    },
     "Easy": {
       "localizations": {
         "fr": {
           "stringUnit": {
             "state": "translated",
             "value": "Facile"
+          }
+        }
+      }
+    },
+    "Echo": {
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Écho"
           }
         }
       }
@@ -1273,6 +1513,16 @@
         }
       }
     },
+    "Finished": {
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Terminé"
+          }
+        }
+      }
+    },
     "First singer uses": {
       "localizations": {
         "fr": {
@@ -1353,6 +1603,16 @@
         }
       }
     },
+    "Full control: transport, mixer, settings. Keep this code private.": {
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Contrôle complet : lecture, mixage, réglages. Gardez ce code pour vous."
+          }
+        }
+      }
+    },
     "Fun facts about tonight when idle": {
       "localizations": {
         "fr": {
@@ -1369,6 +1629,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Genre"
+          }
+        }
+      }
+    },
+    "Get ready": {
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Préparez-vous"
           }
         }
       }
@@ -1393,6 +1663,16 @@
         }
       }
     },
+    "Go": {
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Aller à"
+          }
+        }
+      }
+    },
     "Grade %@": {
       "localizations": {
         "fr": {
@@ -1409,6 +1689,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Invité"
+          }
+        }
+      }
+    },
+    "Guests": {
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Invités"
           }
         }
       }
@@ -1553,6 +1843,16 @@
         }
       }
     },
+    "Hide the TV": {
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Masquer la télé"
+          }
+        }
+      }
+    },
     "Host code %@": {
       "localizations": {
         "fr": {
@@ -1593,6 +1893,16 @@
         }
       }
     },
+    "Immersive score show on the TV and tablets": {
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Show des scores immersif sur la TV et les tablettes"
+          }
+        }
+      }
+    },
     "Importing %lld of %lld": {
       "localizations": {
         "en": {
@@ -1605,6 +1915,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Import %lld sur %lld"
+          }
+        }
+      }
+    },
+    "In library": {
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dans la bibliothèque"
           }
         }
       }
@@ -1655,6 +1975,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Juste pour le plaisir : aucun chiffre"
+          }
+        }
+      }
+    },
+    "Karaoke or La Suite ! (⌘⇧M)": {
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Karaoké ou La Suite ! (⌘⇧M)"
           }
         }
       }
@@ -1845,12 +2175,42 @@
         }
       }
     },
+    "Library and songs": {
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bibliothèque et chansons"
+          }
+        }
+      }
+    },
+    "Line": {
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ligne"
+          }
+        }
+      }
+    },
     "Lines around the current one: %lld": {
       "localizations": {
         "fr": {
           "stringUnit": {
             "state": "translated",
             "value": "Lignes autour de la ligne chantée : %lld"
+          }
+        }
+      }
+    },
+    "List": {
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Liste"
           }
         }
       }
@@ -1965,7 +2325,16 @@
         }
       }
     },
-    "Mac": {},
+    "Mac": {
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mac"
+          }
+        }
+      }
+    },
     "Mark as handled": {
       "localizations": {
         "fr": {
@@ -2052,6 +2421,16 @@
         }
       }
     },
+    "Mic volume": {
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Volume du micro"
+          }
+        }
+      }
+    },
     "Microphone": {
       "localizations": {
         "fr": {
@@ -2112,6 +2491,16 @@
         }
       }
     },
+    "Mode": {
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mode"
+          }
+        }
+      }
+    },
     "Model": {
       "localizations": {
         "fr": {
@@ -2138,6 +2527,26 @@
           "stringUnit": {
             "state": "translated",
             "value": "Plus"
+          }
+        }
+      }
+    },
+    "Most skipped": {
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Les plus passées"
+          }
+        }
+      }
+    },
+    "Most sung": {
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Les plus chantées"
           }
         }
       }
@@ -2218,6 +2627,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Les fichiers de musique ajoutés dans ce dossier sont importés automatiquement. Une chanson demandée qui arrive est mise dans la file pour la personne qui l'a demandée."
+          }
+        }
+      }
+    },
+    "Music volume": {
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Volume de la musique"
           }
         }
       }
@@ -2322,6 +2741,16 @@
         }
       }
     },
+    "New Antra password (leave blank to keep saved)": {
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nouveau mot de passe Antra (vide pour garder l'actuel)"
+          }
+        }
+      }
+    },
     "New guest code": {
       "localizations": {
         "fr": {
@@ -2382,6 +2811,16 @@
         }
       }
     },
+    "Next song (⌘→)": {
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Chanson suivante (⌘→)"
+          }
+        }
+      }
+    },
     "Next songs": {
       "localizations": {
         "fr": {
@@ -2398,6 +2837,26 @@
           "stringUnit": {
             "state": "translated",
             "value": "Entretien de nuit"
+          }
+        }
+      }
+    },
+    "No Antra downloads yet": {
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Aucun téléchargement Antra"
+          }
+        }
+      }
+    },
+    "No Antra job is queued for this request": {
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Aucun téléchargement Antra en cours pour cette demande"
           }
         }
       }
@@ -2482,12 +2941,32 @@
         }
       }
     },
+    "No song matches": {
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Aucune chanson ne correspond"
+          }
+        }
+      }
+    },
     "No suggestions yet": {
       "localizations": {
         "fr": {
           "stringUnit": {
             "state": "translated",
             "value": "Pas encore de suggestions"
+          }
+        }
+      }
+    },
+    "No synced lyrics for this song": {
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pas de paroles synchronisées pour cette chanson"
           }
         }
       }
@@ -2582,6 +3061,16 @@
         }
       }
     },
+    "Not synced": {
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Non calées"
+          }
+        }
+      }
+    },
     "Nothing found for “%@”": {
       "localizations": {
         "fr": {
@@ -2632,6 +3121,16 @@
         }
       }
     },
+    "Now singing": {
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "En ce moment"
+          }
+        }
+      }
+    },
     "Now: %@": {
       "localizations": {
         "fr": {
@@ -2662,12 +3161,42 @@
         }
       }
     },
+    "Off, click to show": {
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Masqué, cliquer pour afficher"
+          }
+        }
+      }
+    },
     "On my list": {
       "localizations": {
         "fr": {
           "stringUnit": {
             "state": "translated",
             "value": "Dans ma liste"
+          }
+        }
+      }
+    },
+    "On stage": {
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "En scène"
+          }
+        }
+      }
+    },
+    "On, click to hide": {
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Affiché, cliquer pour masquer"
           }
         }
       }
@@ -2712,6 +3241,16 @@
         }
       }
     },
+    "Open Settings": {
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ouvrir les réglages"
+          }
+        }
+      }
+    },
     "Open Sing!": {
       "localizations": {
         "fr": {
@@ -2728,6 +3267,26 @@
           "stringUnit": {
             "state": "translated",
             "value": "Ouvrir le dossier des données"
+          }
+        }
+      }
+    },
+    "Open the library": {
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ouvrir la bibliothèque"
+          }
+        }
+      }
+    },
+    "Open the stage": {
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ouvrir la scène"
           }
         }
       }
@@ -2952,12 +3511,32 @@
         }
       }
     },
+    "Paused": {
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "En pause"
+          }
+        }
+      }
+    },
     "Period": {
       "localizations": {
         "fr": {
           "stringUnit": {
             "state": "translated",
             "value": "Période"
+          }
+        }
+      }
+    },
+    "Pick a song here, in the library or from a phone.": {
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Choisissez une chanson ici, dans la bibliothèque ou depuis un téléphone."
           }
         }
       }
@@ -3092,6 +3671,16 @@
         }
       }
     },
+    "Play or pause (space)": {
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Lecture ou pause (espace)"
+          }
+        }
+      }
+    },
     "Play the next song automatically": {
       "localizations": {
         "fr": {
@@ -3178,6 +3767,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Entraînement : boucler cette ligne"
+          }
+        }
+      }
+    },
+    "Preparing": {
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Préparation"
           }
         }
       }
@@ -3372,6 +3971,16 @@
         }
       }
     },
+    "Recently added": {
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ajouts récents"
+          }
+        }
+      }
+    },
     "Reconnecting… %@": {
       "localizations": {
         "fr": {
@@ -3438,6 +4047,36 @@
           "stringUnit": {
             "state": "translated",
             "value": "Retirer le PIN"
+          }
+        }
+      }
+    },
+    "Remove from the queue": {
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Retirer de la file"
+          }
+        }
+      }
+    },
+    "Remove saved password": {
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Supprimer le mot de passe enregistré"
+          }
+        }
+      }
+    },
+    "Remove the filters": {
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Retirer les filtres"
           }
         }
       }
@@ -3562,6 +4201,36 @@
         }
       }
     },
+    "Retry": {
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Réessayer"
+          }
+        }
+      }
+    },
+    "Reverb": {
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Réverbération"
+          }
+        }
+      }
+    },
+    "Right-click it in the library to look for lyrics again or to time them yourself.": {
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Clic droit dessus dans la bibliothèque pour relancer la recherche ou caler les paroles vous-même."
+          }
+        }
+      }
+    },
     "Role": {
       "localizations": {
         "fr": {
@@ -3623,6 +4292,16 @@
         }
       }
     },
+    "Save credentials": {
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Enregistrer les identifiants"
+          }
+        }
+      }
+    },
     "Save current as…": {
       "localizations": {
         "fr": {
@@ -3639,6 +4318,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Garder l'historique et les stats"
+          }
+        }
+      }
+    },
+    "Save the Antra password in Settings. Songs already waiting here will resume automatically.": {
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Enregistrez le mot de passe Antra dans les réglages. Les chansons en attente reprendront toutes seules."
           }
         }
       }
@@ -3733,6 +4422,16 @@
         }
       }
     },
+    "Search and queue their own songs. This QR is also shown on the TV.": {
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cherchent et ajoutent leurs chansons. Ce QR code est aussi affiché sur la TV."
+          }
+        }
+      }
+    },
     "Search any song or artist": {
       "localizations": {
         "fr": {
@@ -3773,6 +4472,16 @@
         }
       }
     },
+    "See all": {
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tout voir"
+          }
+        }
+      }
+    },
     "Select a line and press Space as it starts to set it, then the next line is selected. Or nudge a line with the arrows.": {
       "localizations": {
         "fr": {
@@ -3789,6 +4498,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Volume séparé pour chaque micro"
+          }
+        }
+      }
+    },
+    "Separating the voice from the music…": {
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Séparation de la voix et de la musique…"
           }
         }
       }
@@ -3933,6 +4652,16 @@
         }
       }
     },
+    "Show in a window": {
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Afficher dans une fenêtre"
+          }
+        }
+      }
+    },
     "Show logs": {
       "localizations": {
         "fr": {
@@ -3943,12 +4672,52 @@
         }
       }
     },
+    "Show or hide the TV (⌘⇧T)": {
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Afficher ou masquer la TV (⌘⇧T)"
+          }
+        }
+      }
+    },
     "Show the TV on": {
       "localizations": {
         "fr": {
           "stringUnit": {
             "state": "translated",
             "value": "Afficher la télé sur"
+          }
+        }
+      }
+    },
+    "Show the words earlier": {
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Afficher les paroles plus tôt"
+          }
+        }
+      }
+    },
+    "Show the words later": {
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Afficher les paroles plus tard"
+          }
+        }
+      }
+    },
+    "Shows the evening's summary on the TV": {
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Affiche le bilan de la soirée sur la TV"
           }
         }
       }
@@ -3979,6 +4748,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Base de paroles Sing"
+          }
+        }
+      }
+    },
+    "Sing next": {
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Chanter ensuite"
           }
         }
       }
@@ -4064,6 +4843,16 @@
         }
       }
     },
+    "Song": {
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Chanson"
+          }
+        }
+      }
+    },
     "Song Settings…": {
       "localizations": {
         "fr": {
@@ -4134,6 +4923,16 @@
         }
       }
     },
+    "Songs queued from the library or from a phone show up here.": {
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Les chansons ajoutées depuis la bibliothèque ou un téléphone s'affichent ici."
+          }
+        }
+      }
+    },
     "Songs queued from the library or from pads show up here.": {
       "localizations": {
         "fr": {
@@ -4144,12 +4943,42 @@
         }
       }
     },
+    "Songs requested from a pad or searched outside the library will appear here.": {
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Les chansons demandées ou cherchées hors de la bibliothèque s'affichent ici."
+          }
+        }
+      }
+    },
     "Songs, artists, albums": {
       "localizations": {
         "fr": {
           "stringUnit": {
             "state": "translated",
             "value": "Chansons, artistes, albums"
+          }
+        }
+      }
+    },
+    "Sort by": {
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Trier par"
+          }
+        }
+      }
+    },
+    "Sound and mics": {
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Son et micros"
           }
         }
       }
@@ -4294,12 +5123,82 @@
         }
       }
     },
+    "Sung": {
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Chantée"
+          }
+        }
+      }
+    },
     "Sung by %@": {
       "localizations": {
         "fr": {
           "stringUnit": {
             "state": "translated",
             "value": "Chantée par %@"
+          }
+        }
+      }
+    },
+    "Switch to La Suite !": {
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Passer en La Suite !"
+          }
+        }
+      }
+    },
+    "Switch to karaoke": {
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Passer en karaoké"
+          }
+        }
+      }
+    },
+    "Syllable": {
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Syllabe"
+          }
+        }
+      }
+    },
+    "Synced by line": {
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Calées à la ligne"
+          }
+        }
+      }
+    },
+    "Synced by syllable": {
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Calées à la syllabe"
+          }
+        }
+      }
+    },
+    "Synced by word": {
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Calées au mot"
           }
         }
       }
@@ -4330,6 +5229,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Télé"
+          }
+        }
+      }
+    },
+    "TV screen": {
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Écran TV"
           }
         }
       }
@@ -4414,6 +5323,16 @@
         }
       }
     },
+    "Text only": {
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Texte seul"
+          }
+        }
+      }
+    },
     "Thanks for singing.": {
       "localizations": {
         "fr": {
@@ -4484,6 +5403,16 @@
         }
       }
     },
+    "The song starts by itself when it is ready.": {
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "La chanson démarre toute seule quand elle est prête."
+          }
+        }
+      }
+    },
     "Theme": {
       "localizations": {
         "fr": {
@@ -4544,6 +5473,26 @@
         }
       }
     },
+    "Title, artist or album": {
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Titre, artiste ou album"
+          }
+        }
+      }
+    },
+    "Together": {
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ensemble"
+          }
+        }
+      }
+    },
     "Tonight": {
       "localizations": {
         "fr": {
@@ -4564,12 +5513,52 @@
         }
       }
     },
+    "Tonight's show": {
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Spectacle"
+          }
+        }
+      }
+    },
     "Tonight's top scores": {
       "localizations": {
         "fr": {
           "stringUnit": {
             "state": "translated",
             "value": "Meilleurs scores de la soirée"
+          }
+        }
+      }
+    },
+    "Top artists": {
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Artistes préférés"
+          }
+        }
+      }
+    },
+    "Top singers": {
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Meilleurs chanteurs"
+          }
+        }
+      }
+    },
+    "Top songs": {
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Chansons préférées"
           }
         }
       }
@@ -4614,6 +5603,16 @@
         }
       }
     },
+    "Try another spelling or remove the filters.": {
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Essayez une autre orthographe ou retirez les filtres."
+          }
+        }
+      }
+    },
     "Turn mics down when feedback howls": {
       "localizations": {
         "fr": {
@@ -4630,6 +5629,36 @@
           "stringUnit": {
             "state": "translated",
             "value": "Activez l'enregistrement dans les réglages de la soirée et chaque prestation sera gardée ici."
+          }
+        }
+      }
+    },
+    "Turn the Mac's mic off": {
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Couper le micro du Mac"
+          }
+        }
+      }
+    },
+    "Turn the Mac's mic on": {
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Activer le micro du Mac"
+          }
+        }
+      }
+    },
+    "Turn them on in Settings to download songs requested from a pad.": {
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Activez-les dans les réglages pour télécharger les chansons demandées depuis un appareil."
           }
         }
       }
@@ -4734,6 +5763,16 @@
         }
       }
     },
+    "View": {
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Affichage"
+          }
+        }
+      }
+    },
     "Vocal separation": {
       "localizations": {
         "fr": {
@@ -4750,6 +5789,26 @@
           "stringUnit": {
             "state": "translated",
             "value": "En attente"
+          }
+        }
+      }
+    },
+    "Waiting for Antra credentials": {
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "En attente des identifiants Antra"
+          }
+        }
+      }
+    },
+    "Waiting for a song": {
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "En attente d'une chanson"
           }
         }
       }
@@ -4804,6 +5863,16 @@
         }
       }
     },
+    "What shall we sing?": {
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "On chante quoi ?"
+          }
+        }
+      }
+    },
     "When I sing": {
       "localizations": {
         "fr": {
@@ -4820,6 +5889,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Qui peut changer quoi"
+          }
+        }
+      }
+    },
+    "Who is singing?": {
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Qui chante ?"
           }
         }
       }
@@ -4884,6 +5963,16 @@
         }
       }
     },
+    "Word": {
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mot"
+          }
+        }
+      }
+    },
     "Word fill on line-synced lyrics": {
       "localizations": {
         "fr": {
@@ -4910,6 +5999,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Minutage au mot par IA locale quand seule la ligne est synchronisée"
+          }
+        }
+      }
+    },
+    "Words": {
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Paroles"
           }
         }
       }
@@ -4944,6 +6043,46 @@
         }
       }
     },
+    "Your score": {
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ton score"
+          }
+        }
+      }
+    },
+    "best score": {
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "meilleur score"
+          }
+        }
+      }
+    },
+    "different songs": {
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "chansons différentes"
+          }
+        }
+      }
+    },
+    "minutes": {
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "minutes"
+          }
+        }
+      }
+    },
     "on pitch": {
       "localizations": {
         "fr": {
@@ -4960,6 +6099,26 @@
           "stringUnit": {
             "state": "translated",
             "value": "ou saisissez le code %@"
+          }
+        }
+      }
+    },
+    "singers": {
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "chanteurs"
+          }
+        }
+      }
+    },
+    "songs sung": {
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "chansons chantées"
           }
         }
       }
@@ -4981,57 +6140,7 @@
     "👏 %lld": {},
     "🥇": {},
     "🥈": {},
-    "🥉": {},
-    "Show in a window": {
-      "localizations": {
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Afficher dans une fenêtre"
-          }
-        }
-      }
-    },
-    "Hide the TV": {
-      "localizations": {
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Masquer la télé"
-          }
-        }
-      }
-    },
-    "Immersive score show on the TV and tablets": {
-      "localizations": {
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Show des scores immersif sur la TV et les tablettes"
-          }
-        }
-      }
-    },
-    "Together": {
-      "localizations": {
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Ensemble"
-          }
-        }
-      }
-    },
-    "Your score": {
-      "localizations": {
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Ton score"
-          }
-        }
-      }
-    }
+    "🥉": {}
   },
   "version": "1.0"
 }

@@ -26,7 +26,9 @@ struct NowPlayingPane: View {
                             stage(np)
                             UpNextCard(host: host)
                         }
-                        if wide {
+                        if np.entry == nil {
+                            MicCard(host: host)
+                        } else if wide {
                             HStack(alignment: .top, spacing: 20) { SongMixCard(host: host); MicCard(host: host) }
                         } else {
                             SongMixCard(host: host)

@@ -47,7 +47,7 @@ struct RootView: View {
             @Bindable var app = app
             NavigationSplitView {
                 List(selection: $app.pane) {
-                    Section("Show") {
+                    Section("Tonight's show") {
                         ForEach([Pane.nowPlaying, .queue, .quiz]) { SidebarRow(pane: $0, host: host) }
                     }
                     Section("Music") {
@@ -172,6 +172,8 @@ struct ModeToolbarPicker: View {
             ForEach(AppMode.allCases, id: \.self) { m in Label(m.title, systemImage: m.symbol).tag(m) }
         }
         .pickerStyle(.segmented)
+        .labelStyle(.titleAndIcon)
+        .fixedSize()
         .help("Karaoke or La Suite ! (⌘⇧M)")
     }
 }
