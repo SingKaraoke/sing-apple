@@ -103,9 +103,11 @@ public struct QuizCelebration: View {
                 let x = size.width * (0.5 + rx * 0.55) + sin(t * 1.3 + seed) * 30 * scale * depth
                 let r = (3 + 9 * depth) * scale
                 let twinkle = 0.55 + 0.45 * sin(t * 6 + seed)
+                let soft = r + (1 - depth) * 4 * scale, col = c[i % c.count]
                 ctx.opacity = twinkle * depth
-                ctx.addFilter(.blur(radius: (1 - depth) * 3 * scale))
-                ctx.fill(Path(ellipseIn: CGRect(x: x - r, y: y - r, width: r * 2, height: r * 2)), with: .color(c[i % c.count]))
+                ctx.fill(Path(ellipseIn: CGRect(x: x - soft, y: y - soft, width: soft * 2, height: soft * 2)),
+                         with: .radialGradient(Gradient(stops: [.init(color: col, location: 0), .init(color: col, location: max(0, 2 * r / soft - 1)), .init(color: col.opacity(0), location: 1)]),
+                                               center: CGPoint(x: x, y: y), startRadius: 0, endRadius: soft))
             }
         }
         .blendMode(.plusLighter)

@@ -117,8 +117,9 @@ public struct ScoreShowEffects: View {
     }
 
     public var body: some View {
-        TimelineView(.animation) { tl in
-            let t = tl.date.addingTimeInterval(clockOffset).timeIntervalSince(start)
+        // The confetti and the last shells are gone by 10.5 s; what stays is a slow glow.
+        SettlingTimeline(until: start.addingTimeInterval(10.5 - clockOffset), rest: 1 / 20) { date in
+            let t = date.addingTimeInterval(clockOffset).timeIntervalSince(start)
             Canvas { ctx, size in
                 ShowPainter(t: t, size: size, rnd: ShowRandom(key), tier: tier, colors: colors, hues: colors + ScoreShow.vivid, confetti: confetti, s: scale,
                             c: CGPoint(x: size.width * focus.x, y: size.height * focus.y))

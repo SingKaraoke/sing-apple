@@ -19,6 +19,7 @@ struct SnapshotTests {
     func render(_ name: String, _ model: TVStageModel, time: Double) throws {
         let view = TVStageView(model: model) { time }
             .environment(\.singTheme, .ember)
+            .environment(\.offscreenRender, true)
             .frame(width: 1920, height: 1080)
         let r = ImageRenderer(content: view)
         r.scale = 1

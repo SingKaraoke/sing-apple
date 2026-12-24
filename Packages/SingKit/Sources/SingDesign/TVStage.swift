@@ -24,6 +24,9 @@ public struct TVStageModel {
     /// How far the Mac's clock is ahead of this screen's, so the score show plays in step everywhere.
     public var clockOffset: TimeInterval = 0
     public var videoURL: URL?
+    /// The artwork already blurred, for the "blurred artwork" background; without it the screen blurs `artwork` itself.
+    public var backdrop: Image?
+    public var artworkFor: (SongID) -> Image? = { _ in nil }
     public var meters: () -> [Float] = { [] }
     public var live: () -> (points: [LivePitchPoint], score: Int?) = { ([], nil) }
     public var voices: () -> [LiveVoice] = { [] }
@@ -93,7 +96,11 @@ public struct TVStageView: View {
         case .artwork:
             ZStack {
                 theme.background
-                model.artwork?.resizable().scaledToFill().blur(radius: 60).opacity(0.6)
+                if let soft = model.backdrop {
+                    soft.resizable().interpolation(.high).scaledToFill().opacity(0.6)
+                } else {
+                    model.artwork?.resizable().scaledToFill().blur(radius: 60).opacity(0.6)
+                }
                 Color.black.opacity(0.35)
             }.ignoresSafeArea()
         case .plain:
@@ -169,50 +176,73 @@ struct SingingStage: View {
     var model: TVStageModel
     var time: () -> TimeInterval
     var scale: CGFloat
+    @Environment(\.offscreenRender) private var offscreen
     @Environment(\.singTheme) private var theme
 
+    private var playing: Bool { model.nowPlaying.state == .playing }
+
+    /// Each part follows the clock at its own pace; the glass and the still text are never redrawn by it.
     var body: some View {
-        TimelineView(.animation) { _ in
-            let t = time()
-            VStack(alignment: .leading, spacing: 0) {
-                topBar(t)
-                Spacer(minLength: 0)
-                if let lyrics = model.lyrics, lyrics.kind != .plain {
-                    LyricsColumn(lyrics: lyrics, time: t, settings: model.settings, singers: model.nowPlaying.entry?.singers ?? [], scale: scale)
-                } else if let lyrics = model.lyrics {
-                    PlainLyrics(lyrics: lyrics, progress: model.duration > 0 ? t / model.duration : 0, scale: scale)
-                } else {
-                    Text("No lyrics for this song yet")
-                        .font(theme.lyricFont(size: 56 * scale))
-                        .opacity(0.6)
+        VStack(alignment: .leading, spacing: 0) {
+            topBar
+            Spacer(minLength: 0)
+            if let lyrics = model.lyrics, lyrics.kind != .plain {
+                LyricsColumn(lyrics: lyrics, clock: time, settings: model.settings, singers: model.nowPlaying.entry?.singers ?? [], scale: scale)
+            } else if let lyrics = model.lyrics {
+                TimelineView(.periodic(from: .now, by: 0.5)) { _ in
+                    PlainLyrics(lyrics: lyrics, progress: model.duration > 0 ? time() / model.duration : 0, scale: scale)
                 }
-                Spacer(minLength: 0)
-                if model.settings.showPitchGuide, let track = model.pitch {
-                    let live = model.live()
-                    PitchGuideView(track: track, time: t, live: live.points, color: model.nowPlaying.entry?.singers.first?.color ?? theme.accent, score: live.score, showScore: model.settings.showLiveScore && !model.settings.justForFun, scale: scale, voices: model.voices(), showNames: model.settings.showSingerNames)
-                        .frame(height: 150 * scale)
-                        .padding(.horizontal, -140 * scale)
-                        .padding(.bottom, 6 * scale)
-                        .transition(.opacity)
-                }
-                if model.settings.showProgress {
-                    ProgressLine(progress: model.duration > 0 ? t / model.duration : 0)
-                        .frame(height: 4 * scale)
-                }
+            } else {
+                Text("No lyrics for this song yet")
+                    .font(theme.lyricFont(size: 56 * scale))
+                    .opacity(0.6)
             }
-            .overlay {
-                if model.nowPlaying.state == .paused {
-                    Image(systemName: "pause.fill")
-                        .font(.system(size: 90 * scale, weight: .bold))
-                        .padding(50 * scale)
-                        .glassEffect(.regular, in: .circle)
-                        .transition(.scale.combined(with: .opacity))
+            Spacer(minLength: 0)
+            if model.settings.showPitchGuide, let track = model.pitch {
+                pitchGuide(track)
+                .frame(height: 150 * scale)
+                .padding(.horizontal, -140 * scale)
+                .padding(.bottom, 6 * scale)
+                .transition(.opacity)
+            }
+            if model.settings.showProgress {
+                TimelineView(.periodic(from: .now, by: 0.25)) { _ in
+                    ProgressLine(progress: model.duration > 0 ? time() / model.duration : 0)
                 }
+                .frame(height: 4 * scale)
+            }
+        }
+        .overlay {
+            if model.nowPlaying.state == .paused {
+                Image(systemName: "pause.fill")
+                    .font(.system(size: 90 * scale, weight: .bold))
+                    .padding(50 * scale)
+                    .glassEffect(.regular, in: .circle)
+                    .transition(.scale.combined(with: .opacity))
             }
         }
     }
 
-    @ViewBuilder private func topBar(_ t: TimeInterval) -> some View {
+    @ViewBuilder private func pitchGuide(_ track: PitchTrack) -> some View {
+        let color = model.nowPlaying.entry?.singers.first?.color ?? theme.accent
+        let showScore = model.settings.showLiveScore && !model.settings.justForFun
+        if offscreen {
+            let live = model.live()
+            PitchGuideView(track: track, time: time(), live: live.points, color: color, score: live.score, showScore: showScore, scale: scale, voices: model.voices(), showNames: model.settings.showSingerNames)
+        } else {
+            PitchGuideLayers(track: track, color: color, scale: scale, showScore: showScore, showNames: model.settings.showSingerNames,
+                             clock: time, points: { [live = model.live] in live().points }, singers: model.voices)
+                .overlay(alignment: .topTrailing) {
+                    if showScore {
+                        TimelineView(.periodic(from: .now, by: 0.5)) { _ in
+                            if let score = model.live().score { LivePitchScore(score: score, scale: scale) }
+                        }
+                    }
+                }
+        }
+    }
+
+    private var topBar: some View {
         HStack(alignment: .center, spacing: 20 * scale) {
             if model.settings.showSongInfo, let song = model.nowPlaying.entry?.song {
                 Group {
@@ -228,8 +258,10 @@ struct SingingStage: View {
                 .lineLimit(1)
             }
             Spacer()
-            let levels = model.meters()
-            if !levels.isEmpty { MicMeters(levels: levels, scale: scale) }
+            TimelineView(.animation(minimumInterval: 1 / 12, paused: !playing)) { _ in
+                let levels = model.meters()
+                if !levels.isEmpty { MicMeters(levels: levels, scale: scale) }
+            }
             if model.settings.showUpNext, let next = model.upNext {
                 HStack(spacing: 12 * scale) {
                     if let s = next.singers.first { SingerChip(s, compact: true).scaleEffect(1.6 * scale) }
@@ -267,7 +299,7 @@ struct ProgressLine: View {
 /// whole, and a long silence scrolls in the three dots alone, with every line faded out around them.
 public struct LyricsColumn: View {
     var lyrics: Lyrics
-    var time: TimeInterval
+    var clock: () -> TimeInterval
     var settings: TVDisplaySettings
     var singers: [Singer]
     var scale: CGFloat
@@ -275,10 +307,26 @@ public struct LyricsColumn: View {
     var anchor: CGFloat = 0.36
     @Environment(\.singTheme) private var theme
     @State private var heights: [Int: CGFloat] = [:]
+    @State private var watcher = ClockWatcher<Moment>()
 
-    public init(lyrics: Lyrics, time: TimeInterval, settings: TVDisplaySettings, singers: [Singer] = [], scale: CGFloat) {
+    /// What the column shows; it is laid out again only when this changes, not on every frame.
+    private struct Moment: Equatable {
+        var focus: Int
+        var waiting: Bool
+        var pausing: Bool
+    }
+
+    private func moment() -> Moment? {
+        guard !lyrics.lines.isEmpty else { return nil }
+        let t = clock()
+        let focus = focusIndex(lyrics, at: t)
+        let pausing = settings.showCountdown && lyrics.breakProgress(at: t) != nil
+        return Moment(focus: focus, waiting: !pausing && t < lyrics.lines[focus].start - 0.2, pausing: pausing)
+    }
+
+    public init(lyrics: Lyrics, clock: @escaping () -> TimeInterval, settings: TVDisplaySettings, singers: [Singer] = [], scale: CGFloat) {
         self.lyrics = lyrics
-        self.time = time
+        self.clock = clock
         self.settings = settings
         self.singers = singers
         self.scale = scale
@@ -303,7 +351,7 @@ public struct LyricsColumn: View {
     }
 
     /// The line to show: the one being sung, or the next one during a short break.
-    private func focusIndex(_ l: Lyrics) -> Int {
+    private func focusIndex(_ l: Lyrics, at time: TimeInterval) -> Int {
         let lines = l.lines
         guard let i = l.lineIndex(at: time + 0.25) else { return 0 }
         if time > lines[i].end + 0.4, i + 1 < lines.count { return i + 1 }
@@ -317,25 +365,29 @@ public struct LyricsColumn: View {
     }
 
     public var body: some View {
-        if lyrics.lines.isEmpty { Color.clear } else { column }
+        let _ = watcher.read = moment
+        let _ = watcher.value
+        Group {
+            if let m = moment() { column(m) } else { Color.clear }
+        }
+        .task { await watcher.run(every: .milliseconds(33)) }
     }
 
-    private var column: some View {
+    private func column(_ m: Moment) -> some View {
         GeometryReader { geo in
             let size = settings.lyricSize * scale
             let maxChars = max(14, Int(geo.size.width / (size * 0.5)))
             let l = lyrics
             let lines = l.lines
-            let focus = focusIndex(l)
-            let pause = settings.showCountdown ? l.breakProgress(at: time) : nil
-            let waiting = pause == nil && time < lines[focus].start - 0.2
+            let focus = m.focus
+            let waiting = m.waiting
             let before = settings.showPreviousLine ? max(1, settings.contextLines) : 0
             let after = settings.showNextLine ? max(1, settings.contextLines) : 0
             let lo = max(0, focus - before - 2), hi = min(lines.count - 1, focus + after + 2)
             let rows: [Row] = (lo...hi).flatMap { i -> [Row] in
                 settings.showCountdown && l.hasBreak(before: i) ? [.dots(i), .line(i)] : [.line(i)]
             }
-            let focusRow: Row = pause != nil && rows.contains(.dots(focus)) ? .dots(focus) : .line(focus)
+            let focusRow: Row = m.pausing && rows.contains(.dots(focus)) ? .dots(focus) : .line(focus)
             let fpos = rows.firstIndex(of: focusRow) ?? 0
             let gap = size * 0.34
             let neighbour: CGFloat = 0.7
@@ -366,7 +418,7 @@ public struct LyricsColumn: View {
                     Group {
                         switch row {
                         case .dots:
-                            CountdownDots(progress: isFocus ? (pause ?? 0) : 0, scale: scale)
+                            CountdownDots(progress: { isFocus ? l.breakProgress(at: clock()) ?? 0 : 0 }, running: isFocus, scale: scale)
                                 .padding(.vertical, size * 0.25)
                         case .line(let i):
                             lineView(line, in: l, state: isFocus ? (waiting ? .upcoming : .current) : (i < focus ? .past : .upcoming),
@@ -417,12 +469,12 @@ public struct LyricsColumn: View {
         // Lines around the sung one are drawn plain: the column's fade and blur do the dimming.
         let dim = isCurrent ? (voice ?? .white).opacity(0.4) : sung
         let wipe = (l.kind >= .word || settings.estimatedWordWipe) && isCurrent
-        let t = state == .past ? max(time, line.end + 1) : (state == .upcoming ? min(time, line.start - 1) : time)
+        let phase: KaraokeLineView.Phase = state == .past ? .past : (state == .upcoming ? .upcoming : .live)
         return VStack(alignment: align, spacing: 10 * scale) {
-            KaraokeLineView(segments: line.segments, time: t, font: theme.lyricFont(size: size), wordSpacing: size * 0.26,
+            KaraokeLineView(segments: line.segments, clock: clock, phase: phase, font: theme.lyricFont(size: size), wordSpacing: size * 0.26,
                             sung: sung, dim: dim, glow: (voice ?? .white).mix(with: .white, by: 0.35), alignment: align, wipe: wipe)
             if isCurrent, settings.showBackingVocals, !line.background.isEmpty {
-                KaraokeLineView(segments: line.background, time: t, font: theme.lyricFont(size: size * 0.42).italic(), wordSpacing: size * 0.1,
+                KaraokeLineView(segments: line.background, clock: clock, phase: phase, font: theme.lyricFont(size: size * 0.42).italic(), wordSpacing: size * 0.1,
                                 sung: sung.opacity(0.9), dim: (voice ?? .white).opacity(0.3), glow: voice ?? .white, alignment: align, wipe: wipe)
             }
             if isCurrent || state == .upcoming, settings.showRomanization, let ro = line.romanization {
@@ -442,17 +494,20 @@ public struct LyricsColumn: View {
 /// Everything follows `progress`, so they move with the song and never jump.
 public struct CountdownDots: View {
     /// 0 when the dots appear, 1 when the next line takes their place.
-    var progress: Double
+    var progress: () -> Double
+    var running: Bool
     var scale: CGFloat
 
-    public init(progress: Double, scale: CGFloat) {
+    public init(progress: @escaping () -> Double, running: Bool = true, scale: CGFloat) {
         self.progress = progress
+        self.running = running
         self.scale = scale
     }
 
     public var body: some View {
-        TimelineView(.animation) { ctx in
+        TimelineView(.animation(paused: !running)) { ctx in
             let t = ctx.date.timeIntervalSinceReferenceDate
+            let progress = self.progress()
             let breathe = 1 + 0.07 * sin(t * 2 * .pi / 2.4)
             let fillPart = min(1, progress / 0.9)
             let enter = min(1, progress / 0.06)

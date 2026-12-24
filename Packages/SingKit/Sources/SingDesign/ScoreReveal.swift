@@ -15,8 +15,8 @@ struct ScoreRevealStage: View {
     private var immersive: Bool { settings.immersiveReveal }
 
     var body: some View {
-        TimelineView(.animation) { ctx in
-            let t = ctx.date.addingTimeInterval(clockOffset).timeIntervalSince(result.endedAt) + (immersive ? 0 : ScoreShow.burst - 0.4)
+        SettlingTimeline(until: result.endedAt.addingTimeInterval(9 - clockOffset)) { date in
+            let t = date.addingTimeInterval(clockOffset).timeIntervalSince(result.endedAt) + (immersive ? 0 : ScoreShow.burst - 0.4)
             ZStack {
                 if immersive {
                     ScoreShowEffects(start: result.endedAt, clockOffset: clockOffset, key: result.entryID, tier: ScoreShow.tier(result.grade),

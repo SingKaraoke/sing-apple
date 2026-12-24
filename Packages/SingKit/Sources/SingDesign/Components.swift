@@ -18,13 +18,20 @@ public struct QRCodeView: View {
         }
     }
 
-    static func render(_ text: String) -> CGImage? {
+    @MainActor private static var cache: [String: CGImage] = [:]
+    @MainActor private static let context = CIContext()
+
+    @MainActor static func render(_ text: String) -> CGImage? {
+        if let known = cache[text] { return known }
         let filter = CIFilter.qrCodeGenerator()
         filter.message = Data(text.utf8)
         filter.correctionLevel = "M"
         guard let out = filter.outputImage else { return nil }
         let scaled = out.transformed(by: CGAffineTransform(scaleX: 10, y: 10))
-        return CIContext().createCGImage(scaled, from: scaled.extent)
+        let image = context.createCGImage(scaled, from: scaled.extent)
+        if cache.count > 40 { cache.removeAll() }
+        cache[text] = image
+        return image
     }
 }
 
@@ -118,10 +125,25 @@ public extension SongSummary {
     }
 }
 
+extension Color {
+    /// Pale covers would wash out white words: the color keeps its hue, a little richer and never brighter than a stage at night.
+    var stageLight: Color {
+        let c = resolve(in: EnvironmentValues())
+        let r = Double(c.red), g = Double(c.green), b = Double(c.blue)
+        let top = max(r, g, b), low = min(r, g, b)
+        guard top > 0.001 else { return self }
+        let limit = Swift.min(1, 0.62 / top)
+        let rich = top - low < 0.02 ? 1 : 1.35
+        func tune(_ x: Double) -> Double { max(0, top - (top - x) * rich) * limit }
+        return Color(.sRGB, red: tune(r), green: tune(g), blue: tune(b))
+    }
+}
+
 public extension Array where Element == Color {
     /// Artwork palettes are often greyish; mixing in the theme keeps the TV background lively.
     func vivid(with theme: SingTheme) -> [Color] {
         guard !isEmpty else { return theme.blobs }
-        return enumerated().map { i, c in i % 2 == 1 ? c.mix(with: theme.blobs[i % theme.blobs.count], by: 0.35) : c }
+        let mixed = enumerated().map { i, c in i % 2 == 1 ? c.mix(with: theme.blobs[i % theme.blobs.count], by: 0.35) : c }
+        return theme.preset.dark ? mixed.map(\.stageLight) : mixed
     }
 }

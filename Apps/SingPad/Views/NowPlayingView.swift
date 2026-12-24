@@ -76,20 +76,17 @@ struct LyricsCard: View {
     @Environment(\.singTheme) private var theme
 
     var body: some View {
-        TimelineView(.animation(minimumInterval: 1 / 30)) { _ in
-            let t = model.position
-            VStack(alignment: .leading, spacing: 10) {
-                if let lyrics = model.lyrics, lyrics.kind != .plain, !lyrics.lines.isEmpty {
-                    LyricsColumn(lyrics: lyrics, time: t, settings: cardSettings, scale: 0.42)
-                        .frame(height: 200)
-                } else {
-                    Text(model.state.nowPlaying.currentLine ?? "Lyrics show here while you sing").font(theme.lyricFont(size: 22)).opacity(0.8)
-                }
+        VStack(alignment: .leading, spacing: 10) {
+            if let lyrics = model.lyrics, lyrics.kind != .plain, !lyrics.lines.isEmpty {
+                LyricsColumn(lyrics: lyrics, clock: { model.position }, settings: cardSettings, scale: 0.42)
+                    .frame(height: 200)
+            } else {
+                Text(model.state.nowPlaying.currentLine ?? "Lyrics show here while you sing").font(theme.lyricFont(size: 22)).opacity(0.8)
             }
-            .frame(maxWidth: .infinity, minHeight: 96, alignment: .leading)
-            .padding(20)
-            .glassEffect(.regular, in: RoundedRectangle(cornerRadius: 26))
         }
+        .frame(maxWidth: .infinity, minHeight: 96, alignment: .leading)
+        .padding(20)
+        .glassEffect(.regular, in: RoundedRectangle(cornerRadius: 26))
     }
 
     private var cardSettings: TVDisplaySettings {

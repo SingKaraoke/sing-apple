@@ -12,52 +12,54 @@ public struct FlowLayout: Layout {
         self.alignment = alignment
     }
 
-    private func rows(_ sizes: [CGSize], width: CGFloat) -> [[Int]] {
-        var rows: [[Int]] = [[]]
-        var x: CGFloat = 0
+    /// Children are measured once per change, not on every layout pass.
+    public struct Cache { var sizes: [CGSize] }
+
+    public func makeCache(subviews: Subviews) -> Cache { Cache(sizes: subviews.map { $0.sizeThatFits(.unspecified) }) }
+    public func updateCache(_ cache: inout Cache, subviews: Subviews) { cache = makeCache(subviews: subviews) }
+
+    private func rows(_ sizes: [CGSize], width: CGFloat) -> [Range<Int>] {
+        var rows: [Range<Int>] = []
+        var x: CGFloat = 0, first = 0
         for (i, s) in sizes.enumerated() {
             if x > 0, x + s.width > width {
-                rows.append([])
+                rows.append(first..<i)
+                first = i
                 x = 0
             }
-            rows[rows.count - 1].append(i)
             x += s.width + spacing
         }
+        rows.append(first..<sizes.count)
         return rows
     }
 
-    public func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
-        let width = proposal.width ?? .infinity
-        let sizes = subviews.map { $0.sizeThatFits(.unspecified) }
-        let rs = rows(sizes, width: width)
-        var h: CGFloat = 0
-        var w: CGFloat = 0
-        for r in rs {
-            let rw = r.map { sizes[$0].width }.reduce(0, +) + spacing * CGFloat(max(0, r.count - 1))
-            w = max(w, rw)
-            h += (r.map { sizes[$0].height }.max() ?? 0)
-        }
-        h += lineSpacing * CGFloat(max(0, rs.count - 1))
-        return CGSize(width: proposal.width ?? w, height: h)
+    private func measure(_ sizes: ArraySlice<CGSize>) -> CGSize {
+        CGSize(width: sizes.reduce(0) { $0 + $1.width } + spacing * CGFloat(max(0, sizes.count - 1)), height: sizes.reduce(0) { max($0, $1.height) })
     }
 
-    public func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
-        let sizes = subviews.map { $0.sizeThatFits(.unspecified) }
+    public func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout Cache) -> CGSize {
+        let sizes = cache.sizes
+        let rs = rows(sizes, width: proposal.width ?? .infinity).map { measure(sizes[$0]) }
+        let h = rs.reduce(0) { $0 + $1.height } + lineSpacing * CGFloat(max(0, rs.count - 1))
+        return CGSize(width: proposal.width ?? rs.reduce(0) { max($0, $1.width) }, height: h)
+    }
+
+    public func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout Cache) {
+        let sizes = cache.sizes
         var y = bounds.minY
         for r in rows(sizes, width: bounds.width) {
-            let rw = r.map { sizes[$0].width }.reduce(0, +) + spacing * CGFloat(max(0, r.count - 1))
+            let row = measure(sizes[r])
             var x: CGFloat
             switch alignment {
-            case .trailing: x = bounds.maxX - rw
-            case .center: x = bounds.midX - rw / 2
+            case .trailing: x = bounds.maxX - row.width
+            case .center: x = bounds.midX - row.width / 2
             default: x = bounds.minX
             }
-            let rh = r.map { sizes[$0].height }.max() ?? 0
             for i in r {
-                subviews[i].place(at: CGPoint(x: x, y: y + rh - sizes[i].height), proposal: ProposedViewSize(sizes[i]))
+                subviews[i].place(at: CGPoint(x: x, y: y + row.height - sizes[i].height), proposal: ProposedViewSize(sizes[i]))
                 x += sizes[i].width + spacing
             }
-            y += rh + lineSpacing
+            y += row.height + lineSpacing
         }
     }
 }
@@ -75,10 +77,30 @@ public enum KaraokeTiming {
     }
 }
 
+/// Watches the song's clock and tells SwiftUI only when `value` changes, so nothing redraws between two events.
+@MainActor
+@Observable
+final class ClockWatcher<Value: Equatable> {
+    private(set) var value: Value?
+    @ObservationIgnored var read: () -> Value? = { nil }
+
+    func run(every interval: Duration = .milliseconds(16)) async {
+        while !Task.isCancelled {
+            let v = read()
+            if v != value { value = v }
+            try? await Task.sleep(for: interval)
+        }
+    }
+}
+
 /// One lyric line whose words fill from left to right as they are sung.
+/// Only the word being sung follows the clock; the others are still.
 public struct KaraokeLineView: View {
-    var segments: [LyricSegment]
-    var time: TimeInterval
+    public enum Phase: Equatable { case upcoming, live, past }
+
+    var words: [[LyricSegment]]
+    var clock: () -> TimeInterval
+    var phase: Phase
     var font: Font
     var sung: Color
     var dim: Color
@@ -86,10 +108,14 @@ public struct KaraokeLineView: View {
     var alignment: HorizontalAlignment
     var wipe: Bool
     var wordSpacing: CGFloat
+    @State private var watcher = ClockWatcher<[WordState]>()
 
-    public init(segments: [LyricSegment], time: TimeInterval, font: Font, wordSpacing: CGFloat = 16, sung: Color = .white, dim: Color = .white.opacity(0.35), glow: Color = .white, alignment: HorizontalAlignment = .leading, wipe: Bool = true) {
-        self.segments = segments
-        self.time = time
+    enum WordState: Equatable { case before, active, after }
+
+    public init(segments: [LyricSegment], clock: @escaping () -> TimeInterval, phase: Phase = .live, font: Font, wordSpacing: CGFloat = 16, sung: Color = .white, dim: Color = .white.opacity(0.35), glow: Color = .white, alignment: HorizontalAlignment = .leading, wipe: Bool = true) {
+        self.words = Self.group(segments)
+        self.clock = clock
+        self.phase = phase
         self.font = font
         self.sung = sung
         self.dim = dim
@@ -99,7 +125,7 @@ public struct KaraokeLineView: View {
         self.wordSpacing = wordSpacing
     }
 
-    private var words: [[LyricSegment]] {
+    private static func group(_ segments: [LyricSegment]) -> [[LyricSegment]] {
         var result: [[LyricSegment]] = []
         var current: [LyricSegment] = []
         for s in segments {
@@ -110,51 +136,69 @@ public struct KaraokeLineView: View {
         return result
     }
 
-    public var body: some View {
-        FlowLayout(spacing: wordSpacing, lineSpacing: 2, alignment: alignment) {
-            ForEach(Array(words.enumerated()), id: \.offset) { _, word in
-                let p = wipe ? KaraokeTiming.progress(of: word, at: time) : (time >= (word.first?.start ?? 0) ? 1 : 0)
-                WordView(text: word.map(\.text).joined(), progress: p, font: font, sung: sung, dim: dim, glow: glow)
+    private func states() -> [WordState] {
+        switch phase {
+        case .upcoming: return Array(repeating: .before, count: words.count)
+        case .past: return Array(repeating: .after, count: words.count)
+        case .live:
+            let t = clock()
+            return words.map { w in
+                guard let a = w.first?.start, let b = w.last?.end else { return .after }
+                guard wipe else { return t >= a ? .after : .before }
+                // A little early, so the wipe is already running when the word starts.
+                return t < a - 0.05 ? .before : (t >= b ? .after : .active)
             }
+        }
+    }
+
+    public var body: some View {
+        let _ = watcher.read = states
+        let _ = watcher.value
+        let now = states()
+        FlowLayout(spacing: wordSpacing, lineSpacing: 2, alignment: alignment) {
+            ForEach(words.indices, id: \.self) { i in
+                WordView(text: words[i].map(\.text).joined(), segments: words[i], state: now[i], clock: clock, font: font, sung: sung, dim: dim, glow: glow)
+                    .equatable()
+            }
+        }
+        .task(id: phase) {
+            if phase == .live { await watcher.run() }
         }
     }
 }
 
-struct WordView: View {
+struct WordView: View, @MainActor Equatable {
     var text: String
-    var progress: Double
+    var segments: [LyricSegment]
+    var state: KaraokeLineView.WordState
+    var clock: () -> TimeInterval
     var font: Font
     var sung: Color
     var dim: Color
     var glow: Color
-    var glowRadius: CGFloat = 16
+    @Environment(\.offscreenRender) private var offscreen
+
+    static func == (a: WordView, b: WordView) -> Bool {
+        a.state == b.state && a.segments == b.segments && a.font == b.font && a.sung == b.sung && a.dim == b.dim && a.glow == b.glow
+    }
 
     var body: some View {
-        let active = progress > 0 && progress < 1
-        let glowOpacity = active ? 0.85 : (progress >= 1 ? 0.18 : 0)
+        let active = state == .active
         Text(text)
             .font(font)
-            .foregroundStyle(dim)
-            .overlay(alignment: .leading) {
-                Text(text)
-                    .font(font)
-                    .foregroundStyle(sung)
-                    .mask(alignment: .leading) { WipeMask(progress: progress, feather: 0.18) }
+            .foregroundStyle(state == .after ? sung : dim)
+            // Animating the text itself would have it drawn again on every frame.
+            .animation(nil, value: state)
+            .overlay {
+                if active {
+                    if offscreen {
+                        Text(text).font(font).foregroundStyle(sung)
+                            .mask(alignment: .leading) { WipeMask(progress: KaraokeTiming.progress(of: segments, at: clock()), feather: 0.18) }
+                    } else {
+                        WipeLayers(text: text, font: font, sung: sung, glow: glow) { [segments, clock] in KaraokeTiming.progress(of: segments, at: clock()) }
+                    }
+                }
             }
-            .background {
-                // The glow is a blurred copy with room around it, so it never stops at the text's box.
-                Text(text)
-                    .font(font)
-                    .foregroundStyle(glow)
-                    .padding(glowRadius * 2)
-                    .mask(alignment: .leading) { WipeMask(progress: progress, feather: 0.25, inset: glowRadius * 2) }
-                    .blur(radius: glowRadius)
-                    .opacity(glowOpacity)
-                    .allowsHitTesting(false)
-            }
-            .scaleEffect(active ? 1.035 : 1, anchor: .bottom)
-            .offset(y: active ? -2 : 0)
-            .animation(.spring(response: 0.45, dampingFraction: 0.75), value: active)
             .fixedSize()
     }
 }

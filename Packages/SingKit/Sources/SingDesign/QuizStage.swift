@@ -58,6 +58,8 @@ public struct QuizBackdrop: View {
     var dim: Double
     var spotlights: Bool
     var still = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.offscreenRender) private var offscreen
 
     public init(dim: Double = 0, spotlights: Bool = true, still: Bool = false) {
         self.dim = dim
@@ -68,44 +70,13 @@ public struct QuizBackdrop: View {
     public var body: some View {
         ZStack {
             BlobBackground(colors: QuizLook.blobs, base: QuizLook.base, period: 46, dim: 0.35, still: still)
-            if spotlights { QuizSpotlights(still: still) }
+            if spotlights, !offscreen { SpotlightLayers(still: still || reduceMotion) }
             LinearGradient(colors: [.clear, QuizLook.amber.opacity(0.10)], startPoint: .center, endPoint: .bottom)
             Color.black.opacity(dim)
         }
         .ignoresSafeArea()
         .allowsHitTesting(false)
         .accessibilityHidden(true)
-    }
-}
-
-struct QuizSpotlights: View {
-    var still: Bool
-
-    var body: some View {
-        TimelineView(.animation(minimumInterval: 1 / 30, paused: still)) { tl in
-            let t = tl.date.timeIntervalSinceReferenceDate
-            Canvas { ctx, size in
-                ctx.blendMode = .plusLighter
-                for i in 0..<3 {
-                    let phase = Double(i) * 2.1
-                    let angle = sin(t / (11 + Double(i) * 3) + phase) * 0.32
-                    let origin = CGPoint(x: size.width * (0.2 + 0.3 * Double(i)), y: -size.height * 0.08)
-                    let length = size.height * 1.25
-                    let spread = size.width * 0.13
-                    let tip = CGPoint(x: origin.x + sin(angle) * length, y: origin.y + cos(angle) * length)
-                    let side = CGVector(dx: cos(angle) * spread, dy: -sin(angle) * spread)
-                    var beam = Path()
-                    beam.move(to: origin)
-                    beam.addLine(to: CGPoint(x: tip.x - side.dx, y: tip.y - side.dy))
-                    beam.addLine(to: CGPoint(x: tip.x + side.dx, y: tip.y + side.dy))
-                    beam.closeSubpath()
-                    let warm = i == 1 ? Color(hex: "#FFD38A") : Color(hex: "#F2A541")
-                    ctx.fill(beam, with: .linearGradient(Gradient(colors: [warm.opacity(0.16), warm.opacity(0.0)]),
-                                                         startPoint: origin, endPoint: tip))
-                }
-            }
-            .blur(radius: 26)
-        }
     }
 }
 
@@ -217,9 +188,9 @@ struct QuizStage: View {
     private var settings: QuizSettings { model.quizSettings }
 
     var body: some View {
-        TimelineView(.animation) { tl in
-            let now = tl.date.addingTimeInterval(model.clockOffset)
-            let q = model.quiz
+        let q = model.quiz
+        SettlingTimeline(until: busyUntil(q)) { date in
+            let now = date.addingTimeInterval(model.clockOffset)
             ZStack {
                 QuizBackdrop(dim: dim(q, now: now), spotlights: settings.spotlights)
                     .padding(.horizontal, -140 * scale)
@@ -247,6 +218,21 @@ struct QuizStage: View {
                 }
             }
         }
+    }
+
+    /// How long the current screen has something moving with the clock; afterwards it only ticks for the timer.
+    private func busyUntil(_ q: QuizState?) -> Date {
+        guard let q else { return .distantPast }
+        let length: Double = switch q.phase {
+        case .intro: 8
+        case .songReveal, .songChoice, .roundIntro: 3
+        case .suspense: 4
+        case .reveal: 1
+        case .outcome, .gameOver: 60
+        default: 0
+        }
+        let end = max(q.phaseStartedAt.addingTimeInterval(length), q.event.map { $0.at.addingTimeInterval(4) } ?? .distantPast)
+        return end.addingTimeInterval(-model.clockOffset)
     }
 
     private func dim(_ q: QuizState?, now: Date) -> Double {
@@ -329,8 +315,8 @@ struct QuizLobby: View {
     @State private var shown = Date.now
 
     var body: some View {
-        TimelineView(.animation(minimumInterval: 1 / 30)) { tl in
-            let age = tl.date.timeIntervalSince(shown)
+        SettlingTimeline(until: shown.addingTimeInterval(3.2), rest: 60) { date in
+            let age = date.timeIntervalSince(shown)
             HStack(alignment: .center, spacing: 90 * scale) {
                 VStack(alignment: .leading, spacing: 28 * scale) {
                     QuizWordmark(size: 150 * scale, build: min(1, age / 2.2))
@@ -579,7 +565,6 @@ struct QuizBoard: View {
     var scale: CGFloat
 
     var body: some View {
-        let t = now.timeIntervalSinceReferenceDate
         HStack(alignment: .center, spacing: 60 * scale) {
             VStack(alignment: .leading, spacing: 40 * scale) {
                 QuizScoreboard(q: q, scale: scale)
@@ -591,7 +576,7 @@ struct QuizBoard: View {
                 let many = q.themes.count > 3
                 HStack(spacing: (many ? 30 : 60) * scale) {
                     ForEach(Array(q.themes.enumerated()), id: \.element.id) { i, theme in
-                        card(theme, index: i, t: t, compact: many)
+                        card(theme, index: i, compact: many)
                     }
                 }
                 .frame(maxWidth: .infinity)
@@ -611,10 +596,9 @@ struct QuizBoard: View {
         return "Choisissez un thème"
     }
 
-    private func card(_ theme: QuizTheme, index: Int, t: Double, compact: Bool) -> some View {
+    private func card(_ theme: QuizTheme, index: Int, compact: Bool) -> some View {
         let chosen = q.chosenThemeID == theme.id
         let other = q.chosenThemeID != nil && !chosen
-        let bob = sin(t * 0.9 + Double(index) * 1.7) * 10 * scale
         return VStack(spacing: 24 * scale) {
             if let pts = theme.points {
                 Text("\(pts)")
@@ -646,10 +630,26 @@ struct QuizBoard: View {
         .overlay {
             if chosen { RoundedRectangle(cornerRadius: 52 * scale).strokeBorder(QuizLook.gold, lineWidth: 4 * scale).shadow(color: QuizLook.gold, radius: 16 * scale) }
         }
-        .offset(y: chosen ? 0 : bob)
+        .modifier(Bobbing(on: !chosen, phase: Double(index) * 1.7, height: 10 * scale))
         .scaleEffect(chosen ? 1.08 : (other ? 0.9 : 1))
         .opacity(other ? 0.3 : 1)
         .blur(radius: other ? 4 * scale : 0)
+    }
+}
+
+/// A slow float that moves only the finished picture of the card.
+struct Bobbing: ViewModifier {
+    var on: Bool
+    var phase: Double
+    var height: CGFloat
+
+    func body(content: Content) -> some View {
+        content
+            .keyframeAnimator(initialValue: 0.0, repeating: on) { view, v in
+                view.offset(y: sin(v + phase) * height)
+            } keyframes: { _ in
+                LinearKeyframe(2 * .pi, duration: 7)
+            }
     }
 }
 
@@ -703,7 +703,8 @@ struct QuizLyrics: View {
     var scale: CGFloat
 
     var body: some View {
-        let time = q.clock?.position(at: now) ?? 0
+        let offset = model.clockOffset
+        let time = { q.clock?.position(at: .now.addingTimeInterval(offset)) ?? 0 }
         let lines = q.lines ?? []
         let approach = q.phase == .approach
         var tv = model.settings
@@ -721,14 +722,16 @@ struct QuizLyrics: View {
             .font(.system(size: 28 * scale, weight: .semibold))
             Spacer(minLength: 0)
             if !lines.isEmpty {
-                LyricsColumn(lyrics: Lyrics(kind: .word, source: .embedded, lines: lines), time: time, settings: tv, singers: [], scale: scale)
+                LyricsColumn(lyrics: Lyrics(kind: .word, source: .embedded, lines: lines), clock: time, settings: tv, singers: [], scale: scale)
             }
             if approach, let blank = q.blank {
                 VStack(spacing: 22 * scale) {
-                    Text("À vous !")
-                        .font(.system(size: 40 * scale, weight: .heavy, design: .rounded))
-                        .foregroundStyle(QuizLook.gold)
-                        .opacity(0.6 + 0.4 * sin(now.timeIntervalSinceReferenceDate * 3))
+                    TimelineView(.animation(minimumInterval: 1 / 30)) { tl in
+                        Text("À vous !")
+                            .font(.system(size: 40 * scale, weight: .heavy, design: .rounded))
+                            .foregroundStyle(QuizLook.gold)
+                            .opacity(0.6 + 0.4 * sin(tl.date.timeIntervalSinceReferenceDate * 3))
+                    }
                     QuizSlots(blank: blank, words: nil, verdicts: nil, expected: nil, revealed: 0, locked: false, showLetters: model.quizSettings.showLetterCount, size: 52 * scale, scale: scale)
                 }
                 .transition(.opacity.combined(with: .move(edge: .bottom)))
@@ -970,6 +973,7 @@ struct QuizBlankStage: View {
             Circle().trim(from: 0, to: left / total)
                 .stroke(left < 5 ? QuizLook.wrong : QuizLook.gold, style: StrokeStyle(lineWidth: 6 * scale, lineCap: .round))
                 .rotationEffect(.degrees(-90))
+                .animation(.linear(duration: 0.25), value: left)
             Text("\(Int(left.rounded(.up)))").font(.system(size: 30 * scale, weight: .bold, design: .rounded)).monospacedDigit()
         }
         .frame(width: 90 * scale, height: 90 * scale)

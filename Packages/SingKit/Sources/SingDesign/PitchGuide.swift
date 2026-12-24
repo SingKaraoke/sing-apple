@@ -45,6 +45,19 @@ public struct PitchGuideView: View {
         return out
     }
 
+    /// Contiguous pieces are drawn as one contour so slides and held notes read as a single phrase.
+    static func phrases(_ notes: ArraySlice<PitchNote>) -> [[PitchNote]] {
+        var out: [[PitchNote]] = []
+        for n in notes {
+            if let last = out.last?.last, abs(n.start - last.end) < 0.02, (last.guess ?? false) == (n.guess ?? false) {
+                out[out.count - 1].append(n)
+            } else {
+                out.append([n])
+            }
+        }
+        return out
+    }
+
     static let past: TimeInterval = 3
     static let future: TimeInterval = 7
 
@@ -56,7 +69,7 @@ public struct PitchGuideView: View {
             let barH = max(9 * scale, min(15 * scale, size.height / CGFloat(high - low) * 0.8))
             let several = voices.count >= 2
             func y(_ m: Float) -> CGFloat {
-                let f = max(-0.04, min(1.04, CGFloat((m - low) / (high - low))))
+                let f = max(0, min(1, CGFloat((m - low) / (high - low))))
                 return size.height - barH / 2 - f * (size.height - barH)
             }
             for k in stride(from: Int(low.rounded(.up)), through: Int(high), by: 1) where k % 12 == 0 || k % 12 == 7 {
@@ -65,16 +78,7 @@ public struct PitchGuideView: View {
                 p.addLine(to: CGPoint(x: size.width, y: y(Float(k))))
                 ctx.stroke(p, with: .color(.white.opacity(0.06)), lineWidth: 1)
             }
-            // Contiguous pieces are drawn as one contour so slides and held notes read as a single phrase.
-            let visible = Array(track.notes(in: (time - Self.past)...(time + Self.future)))
-            var phrases: [[PitchNote]] = []
-            for n in visible {
-                if let last = phrases.last?.last, abs(n.start - last.end) < 0.02, (last.guess ?? false) == (n.guess ?? false) {
-                    phrases[phrases.count - 1].append(n)
-                } else {
-                    phrases.append([n])
-                }
-            }
+            let phrases = Self.phrases(track.notes(in: (time - Self.past)...(time + Self.future)))
             let style = StrokeStyle(lineWidth: barH, lineCap: .round, lineJoin: .round)
             for phrase in phrases {
                 var path = Path()
@@ -142,14 +146,7 @@ public struct PitchGuideView: View {
         }
         .mask(LinearGradient(stops: [.init(color: .clear, location: 0), .init(color: .black, location: 0.08), .init(color: .black, location: 0.92), .init(color: .clear, location: 1)], startPoint: .leading, endPoint: .trailing))
         .overlay(alignment: .topTrailing) {
-            if showScore, let score {
-                VStack(alignment: .trailing, spacing: 0) {
-                    Text("\(score)").font(.system(size: 36 * scale, weight: .black, design: .rounded)).contentTransition(.numericText())
-                    Text("on pitch").font(.system(size: 15 * scale, weight: .semibold)).opacity(0.7)
-                }
-                .animation(.snappy, value: score)
-                .padding(.trailing, 140 * scale)
-            }
+            if showScore, let score { LivePitchScore(score: score, scale: scale) }
         }
     }
 
@@ -194,5 +191,20 @@ public struct PitchGuideView: View {
             ctx.fill(Path(roundedRect: rect, cornerRadius: tagH / 2), with: .color(c))
             ctx.draw(text, at: CGPoint(x: rect.midX, y: rect.midY))
         }
+    }
+}
+
+/// The share of notes sung right so far, in the corner of the guide.
+struct LivePitchScore: View {
+    var score: Int
+    var scale: CGFloat
+
+    var body: some View {
+        VStack(alignment: .trailing, spacing: 0) {
+            Text("\(score)").font(.system(size: 36 * scale, weight: .black, design: .rounded)).contentTransition(.numericText())
+            Text("on pitch").font(.system(size: 15 * scale, weight: .semibold)).opacity(0.7)
+        }
+        .animation(.snappy, value: score)
+        .padding(.trailing, 140 * scale)
     }
 }
