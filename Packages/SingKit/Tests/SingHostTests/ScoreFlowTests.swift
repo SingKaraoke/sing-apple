@@ -38,6 +38,24 @@ struct ScoreFlowTests {
         #expect(try await h.stats.singerStats(b.id)?.year?.bestScore == 40)
     }
 
+    @Test func aBattleGivesEachSingerTheirOwnLines() async throws {
+        let h = try await makePartyHost()
+        let a = try await h.addSinger(name: "A", emoji: nil, padID: nil), b = try await h.addSinger(name: "B", emoji: nil, padID: nil)
+        let song = Lyrics(kind: .line, source: .manual, lines: (0..<6).map { i in
+            LyricLine(id: i, start: Double(i) * 4, end: Double(i) * 4 + 3, segments: [LyricSegment(text: "ligne \(i)", start: Double(i) * 4, end: Double(i) * 4 + 3)])
+        })
+        var e = QueueEntry(song: h.songs[0], singers: [a, b])
+        h.nowPlaying = NowPlaying(entry: e, state: .playing)
+        #expect(!h.onStage(song).isDuet)
+        e.battle = true
+        h.nowPlaying = NowPlaying(entry: e, state: .playing)
+        h.lyrics = h.onStage(song)
+        // What the tablets fetch is what the TV shows.
+        #expect(await h.lyrics(songID: e.song.id, translateTo: nil)?.voices.count == 2)
+        #expect(h.part(of: 1, e) == "battle-2")
+        #expect(h.voiceRanges("battle-2")?.map(\.0) == [4, 12, 20])
+    }
+
     @Test func aSharedScoreStillCountsForEveryone() async throws {
         let h = try await makePartyHost()
         await h.startSession()

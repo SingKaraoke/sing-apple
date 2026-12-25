@@ -125,7 +125,7 @@ struct QuizSetupForm: View {
                 }
                 Picker(say("Temps pour répondre"), selection: $timer) {
                     Text(say("Illimité")).tag(0.0)
-                    ForEach([15.0, 20, 30, 45, 60], id: \.self) { Text("\(Int($0)) s").tag($0) }
+                    ForEach(Set([15.0, 20, 30, 45, 60, timer]).subtracting([0]).sorted(), id: \.self) { Text("\(Int($0)) s").tag($0) }
                 }
                 if format == .match { Toggle(say("Finale pour le gagnant"), isOn: $finale) }
                 if format == .parcours { Toggle(say("Quitte ou double à la fin"), isOn: $finale) }
@@ -154,7 +154,13 @@ struct QuizSetupForm: View {
             .controlSize(.large)
             .disabled(picked.isEmpty || ((format == .match || format == .duel) && picked.count < 2) || starting)
         }
-        .onAppear(perform: preselectHolder)
+        .onAppear {
+            preselectHolder()
+            // A new game starts from the quiz settings, "no limit" included.
+            timer = host.settings.quiz.answerSeconds
+            finale = host.settings.quiz.finale
+            rounds = min(20, max(3, host.settings.quiz.partyRounds))
+        }
     }
 
     private var holderLine: String {
@@ -176,7 +182,10 @@ struct QuizSetupForm: View {
             picked.remove(at: i)
         } else {
             picked.append(id)
-            if picked.count > maxPlayers { picked.removeFirst(picked.count - maxPlayers) }
+            if picked.count > maxPlayers {
+                // The title holder stays: a third pick replaces the challenger.
+                if format == .match, (host.quizHolder?.singerIDs ?? []).contains(picked[0]) { picked.remove(at: 1) } else { picked.removeFirst(picked.count - maxPlayers) }
+            }
         }
     }
 
@@ -195,7 +204,7 @@ struct QuizSetupForm: View {
         }
         if players.isEmpty { players = [] }
         return QuizSetup(format: format, players: players, songID: format == .entrainement ? songID : nil,
-                         strictness: strictness, answerSeconds: timer > 0 ? timer : nil,
+                         strictness: strictness, answerSeconds: timer,
                          finale: format == .match || format == .parcours ? finale : nil, partyRounds: format == .ensemble ? rounds : nil)
     }
 }
@@ -352,7 +361,7 @@ struct QuizResultBanner: View {
             Image(systemName: "flag.checkered").font(.title2)
             VStack(alignment: .leading) {
                 Text(say("Partie terminée")).font(.headline)
-                let ranked = q.players.sorted { (q.scores[$0.id] ?? 0) > (q.scores[$1.id] ?? 0) }
+                let ranked = q.ranking
                 Text(ranked.map { "\($0.name) \(q.scores[$0.id] ?? 0)" }.joined(separator: " · ")).foregroundStyle(.secondary)
                 if q.format == .match, let w = q.winnerIDs?.first.flatMap(q.player) {
                     Text("\(w.name) : \(say(q.title ?? "vainqueur"))\(q.stage == .finale ? " · finale \((q.finaleSecured ?? 0).formatted()) pts" : "")").bold()

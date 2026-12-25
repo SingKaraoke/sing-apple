@@ -137,6 +137,8 @@ public final class HostController: HostAPI {
     @ObservationIgnored var quizPausedAt: Double?
     /// Players being listened to when the game was paused.
     @ObservationIgnored var quizPausedListening: Set<String> = []
+    /// Players whose mic was on when the music before the blank started again.
+    @ObservationIgnored var quizReplayListening: Set<String> = []
     /// A game left when switching back to karaoke, picked up by "Reprendre la partie".
     public internal(set) var quizSuspended: QuizEngine?
     @ObservationIgnored var quizChampion: QuizChampion?
@@ -497,7 +499,8 @@ public final class HostController: HostAPI {
         if r == .ready, nowPlaying.state == .preparing, nowPlaying.entry?.song.id == id {
             Task { await startPrepared() }
         }
-        if r == .failed, nowPlaying.state == .preparing, let entry = nowPlaying.entry, entry.song.id == id {
+        // Without its stems a song may still be sung over the original recording: it is only skipped when it cannot.
+        if r == .failed, nowPlaying.state == .preparing, let entry = nowPlaying.entry, entry.song.id == id, !canStart(entry) {
             skipUnplayable(entry, "\(entry.song.title) could not be prepared, so it was skipped")
         }
     }
@@ -533,7 +536,7 @@ public final class HostController: HostAPI {
         guard let l = await lyricsService.resolve(record, refresh: force) else { return }
         if force { try? FileManager.default.removeItem(at: paths.songCache(record.audioHash).appendingPathComponent("diarized")) }
         if force || before != l.kind { try? FileManager.default.removeItem(at: paths.pitch(record.audioHash)) }
-        if nowPlaying.entry?.song.id == id { lyrics = l.shifted(by: Double(record.lyricOffsetMs) / 1000) }
+        if nowPlaying.entry?.song.id == id { lyrics = onStage(l.shifted(by: Double(record.lyricOffsetMs) / 1000)) }
         if let i = songs.firstIndex(where: { $0.id == id }) {
             songs[i].lyricsKind = l.kind
             songs[i].isDuet = l.isDuet
@@ -864,7 +867,7 @@ public final class HostController: HostAPI {
         let found = await lyr.map { $0.shifted(by: Double(record.lyricOffsetMs) / 1000).romanized() }
         // Someone asked for another song meanwhile, or this one has already started.
         guard generation == playGeneration, startingEntry != entry.id else { return }
-        lyrics = found
+        lyrics = found.map(onStage)
         nowPlaying.lyricOffsetMs = record.lyricOffsetMs
         if ready || settings.playback.playOriginalWhenNotReady || !modelAvailable {
             await startPrepared()
@@ -897,7 +900,7 @@ public final class HostController: HostAPI {
         if lyrics == nil {
             let found = await lyricsService.resolve(record)?.shifted(by: Double(record.lyricOffsetMs) / 1000).romanized()
             guard generation == playGeneration else { return }
-            lyrics = found
+            lyrics = found.map(onStage)
             nowPlaying.lyricOffsetMs = record.lyricOffsetMs
         }
         let melody = await loadPitch(record, lyrics: lyrics)
@@ -1079,7 +1082,7 @@ public final class HostController: HostAPI {
                 categories: cats, badges: badges, leaderboard: []
             )
             Task { await learnRange(entry.singers) }
-            lastResult?.perSinger = micScores(entry) ?? (entry.battle == true ? battleScores(entry) : duetScores(entry))
+            lastResult?.perSinger = micScores(entry) ?? duetScores(entry)
             let details = singerScores(entry)
             if !details.isEmpty {
                 lastResult?.details = details
@@ -1096,6 +1099,11 @@ public final class HostController: HostAPI {
                     lastResult?.comment = solo.comment
                     lastResult?.categories = solo.categories
                 }
+            }
+            if entry.battle == true, let parts = lastResult?.perSinger {
+                // Whoever never sang is on the board too, with nothing.
+                let silent = entry.singers.filter { s in !parts.contains { $0.name == s.name } }
+                lastResult?.perSinger = parts + silent.map { RankedName(name: $0.name, count: 0, colorHex: $0.colorHex) }
             }
             shown = lastResult?.total
             own = Self.ownScores(entry, lastResult)
@@ -1606,7 +1614,11 @@ public final class HostController: HostAPI {
     public func lyrics(songID: SongID, translateTo: String?) async -> Lyrics? {
         guard !showHidesSongs, let s = try? await library.song(songID) else { return nil }
         var base: Lyrics? = nowPlaying.entry?.song.id == songID ? lyrics : nil
-        if base == nil { base = await lyricsService.resolve(s)?.romanized() }
+        if base == nil {
+            base = await lyricsService.resolve(s)?.romanized()
+            // Asked while the song on stage is still loading: the same lyrics the TV is about to show.
+            if nowPlaying.entry?.song.id == songID { base = lyrics ?? base.map { onStage($0.shifted(by: Double(s.lyricOffsetMs) / 1000)) } }
+        }
         guard let base, let lang = translateTo else { return base }
         return await translated(base, song: s, to: lang) ?? base
     }

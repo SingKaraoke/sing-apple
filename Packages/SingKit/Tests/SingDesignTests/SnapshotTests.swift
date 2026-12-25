@@ -56,6 +56,14 @@ struct SnapshotTests {
         }
         model.live = { (livePts, 87) }
         try render("tv-solo", model, time: 14.6)
+        var fight = entry
+        fight.singers = [lea, tom]
+        fight.battle = true
+        var ring = model
+        ring.nowPlaying = NowPlaying(entry: fight, state: .playing)
+        ring.lyrics = solo.battle(between: ["Léa", "Tom"])
+        ring.settings.showSingerNames = false
+        try render("tv-battle", ring, time: 14.6)
 
         let duet = Lyrics(kind: .word, source: .manual, agents: [Agent(id: "v1"), Agent(id: "v2")], lines: [
             line(0, "Every window whispers your name tonight", 13.2, agent: "v1"),

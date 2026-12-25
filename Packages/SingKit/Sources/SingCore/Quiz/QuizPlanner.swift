@@ -249,13 +249,16 @@ public enum QuizPlanner {
     }
 
     /// Several blanks in one song, in order and apart, one per entry of `counts` (as many as fit).
-    public static func blanks(in lyrics: Lyrics, duration: TimeInterval, counts: [Int], leadIn: TimeInterval, gap: TimeInterval = 12) -> [QuizBlankPlan] {
+    public static func blanks(in lyrics: Lyrics, duration: TimeInterval, counts: [Int], leadIn: TimeInterval, gap: TimeInterval = 12, played: [QuizBlankPlan] = []) -> [QuizBlankPlan] {
         var out: [QuizBlankPlan] = []
-        var after: TimeInterval = 0
+        var after = played.last.map { $0.endTime + gap } ?? 0
+        // A chorus that comes back is not asked twice: its words have just been shown.
+        var asked = Set(played.map(key))
         for n in counts {
-            let lead = out.isEmpty ? leadIn : min(leadIn, 15)
-            guard let b = candidates(in: lyrics, duration: duration, words: n...n, leadIn: lead, notBefore: after).first?.plan else { break }
+            let lead = out.isEmpty && played.isEmpty ? leadIn : min(leadIn, 15)
+            guard let b = candidates(in: lyrics, duration: duration, words: n...n, leadIn: lead, notBefore: after).first(where: { !asked.contains(key($0.plan)) })?.plan else { break }
             out.append(b)
+            asked.insert(key(b))
             after = b.endTime + gap
         }
         return out
@@ -265,15 +268,19 @@ public enum QuizPlanner {
     public static func blanks(in lyrics: Lyrics, duration: TimeInterval, ranges: [ClosedRange<Int>], leadIn: TimeInterval, gap: TimeInterval = 6) -> [QuizBlankPlan] {
         var out: [QuizBlankPlan] = []
         var after: TimeInterval = 0
+        var asked = Set<String>()
         for range in ranges {
             let lead = out.isEmpty ? leadIn : min(leadIn, 12)
-            let all = candidates(in: lyrics, duration: duration, words: range, leadIn: lead, notBefore: after)
+            let all = candidates(in: lyrics, duration: duration, words: range, leadIn: lead, notBefore: after).filter { !asked.contains(key($0.plan)) }
             guard let b = (all.first { $0.score == 2 } ?? all.first)?.plan else { break }
             out.append(b)
+            asked.insert(key(b))
             after = b.endTime + gap
         }
         return out
     }
+
+    static func key(_ p: QuizBlankPlan) -> String { QuizJudge.normalize(p.words.joined(separator: " ")) }
 
     /// The shared song: after the lead-in every sung line is a blank, in order, until about `maxWords` words.
     /// Each line's music starts at the line before, so the song runs on from one stop to the next.

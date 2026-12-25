@@ -374,7 +374,12 @@ struct ShowLiveTests {
         h.showEdit(.init(action: "replace", segmentID: first, kind: .ensemble))
         #expect(await eventually(10) { h.mode == .quiz && h.quiz != nil })
         #expect(h.liveStateSnapshot.mode == .quiz && h.liveStateSnapshot.show?.kind == .evening && h.quiz?.format == .ensemble)
-        try await Task.sleep(for: .milliseconds(500))
+        // A skipped round is played again on another song: the quiz goes on, and so does the evening behind it.
+        #expect(await eventually(20) { h.quiz?.roundRunning == true })
+        let round = h.quiz?.state.round, song = h.quiz?.state.song?.id
+        try await h.handle(.quizControl(.skip), from: pad(0))
+        #expect(await eventually(20) { h.quiz?.roundRunning == true && h.quiz?.state.song?.id != song })
+        #expect(h.mode == .quiz && h.quiz?.state.round == round && h.quiz?.state.phase != .gameOver && h.show?.evening?.index == 0)
         h.setMode(.show)
         #expect(await eventually(12) { h.mode == .show && h.show?.evening?.index == 1 })
         #expect(h.quiz == nil && h.quizSuspended?.state.gameID == mine.state.gameID, "a quiz set aside before the evening is still there")
@@ -416,6 +421,39 @@ struct ShowLiveTests {
         #expect((30...60).contains(h.lastResult?.perSinger?.first?.count ?? 0) && h.liveBattle == nil)
         #expect(h.lastError == nil)
         h.stopPlayback()
+
+        // The battle in turns keeps its parts, and never the live points.
+        try await h.enqueue(songID: h.songs[2].id, singerIDs: [lea.id, tom.id], playNext: false, by: nil, battle: true)
+        #expect(await eventually(5) { h.nowPlaying.state == .playing })
+        #expect(h.lyrics?.voices.count == 2 && h.liveBattle == nil && h.nowPlaying.entry?.liveBattle == nil)
+        h.stopPlayback()
+    }
+
+    /// "End" while a quiz song is introduced used to bring the round back a moment later.
+    @Test(.timeLimit(.minutes(1))) func aQuizStoppedDuringTheIntroductionStaysStopped() async throws {
+        let h = try await makeShowHost(songs: 6)
+        h.connectedPads = [pad(0), pad(1)]
+        try await h.quizStart(QuizSetup(format: .ensemble, players: [QuizPlayer(id: "a", name: "A", colorHex: "#FFB547", padID: "pad0"), QuizPlayer(id: "b", name: "B", colorHex: "#7BE07B", padID: "pad1")]), pad: nil)
+        h.quizControl(.next)
+        #expect(await eventually(15) { h.quiz?.state.phase == .songReveal })
+        h.quizControl(.end)
+        try await Task.sleep(for: .seconds(4))
+        #expect(h.quiz?.state.phase == .gameOver && !h.playback.isPlaying)
+        h.setMode(.karaoke)
+    }
+
+    /// Both ask for a battle: together wins, and the song is not cut into turns.
+    @Test func aLiveBattleIsNeverCutIntoTurns() async throws {
+        let h = try await makeShowHost(songs: 1)
+        h.nowPlaying = NowPlaying(entry: QueueEntry(song: h.songs[0], singers: [Singer(id: 1, name: "A", colorHex: "#FFB547"), Singer(id: 2, name: "B", colorHex: "#7BE07B")]), state: .playing)
+        let l = try #require(await h.lyrics(songID: h.songs[0].id, translateTo: nil))
+        h.nowPlaying.entry?.liveBattle = true
+        #expect(h.onStage(l).voices.isEmpty)
+        h.nowPlaying.entry?.battle = true
+        #expect(h.onStage(l).voices.count == 2)
+        h.mode = .quiz
+        try await h.enqueue(songID: h.songs[0].id, singerIDs: [(try await h.addSinger(name: "A", emoji: nil, padID: nil)).id, (try await h.addSinger(name: "B", emoji: nil, padID: nil)).id], playNext: false, by: nil, battle: true, liveBattle: true)
+        #expect(h.queue.entries.last?.liveBattle == true && h.queue.entries.last?.battle == nil)
     }
 }
 

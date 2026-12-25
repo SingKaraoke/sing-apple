@@ -93,6 +93,7 @@ struct LyricsCard: View {
         var tv = model.state.settings.tv
         tv.lyricSize = 64
         tv.contextLines = 1
+        if model.state.nowPlaying.entry?.battle == true { tv.showSingerNames = true }
         tv.showPreviousLine = true
         tv.showNextLine = true
         return tv

@@ -777,5 +777,7 @@ extension HostWords {
         "In italiano": "In Italian",
         "Auf Deutsch": "In German",
         "Em português": "In Portuguese",
+        "Vainqueur du duel": "Duel winner",
+        "Une seule tablette ? Passez-la au joueur dont c'est le tour. Sinon, il touche « C'est moi » sur la sienne.": "Only one tablet? Hand it to the player whose turn it is. Otherwise they tap “That's me” on their own.",
     ]
 }

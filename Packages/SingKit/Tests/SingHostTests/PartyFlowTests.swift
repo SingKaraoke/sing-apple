@@ -54,12 +54,22 @@ struct PartyFlowTests {
 
     @Test func aFailedSongIsSkipped() async throws {
         let h = try await makePartyHost()
+        // With the model installed, a song that could not be prepared has nothing to play.
+        try FileManager.default.createDirectory(at: h.paths.models.appendingPathComponent("htdemucs.mlmodelc"), withIntermediateDirectories: true)
         h.queue = QueueModel(entries: [entry(h.songs[1])])
         h.nowPlaying = NowPlaying(entry: entry(h.songs[0]), state: .preparing)
         h.separationProgress(h.songs[0].id, 0, .failed)
         #expect(await eventually { h.nowPlaying.entry?.song.id != h.songs[0].id && h.queue.entries.count <= 1 })
         #expect(h.lastError != nil)
         h.stopPlayback()
+    }
+
+    @Test func withoutTheModelTheOriginalIsPlayed() async throws {
+        let h = try await makePartyHost()
+        h.nowPlaying = NowPlaying(entry: entry(h.songs[0]), state: .preparing)
+        h.separationProgress(h.songs[0].id, 0, .failed)
+        try await Task.sleep(for: .milliseconds(200))
+        #expect(h.nowPlaying.entry?.song.id == h.songs[0].id && h.lastError == nil)
     }
 
     @Test func aFailedSongThatIsNotOnStageChangesNothing() async throws {

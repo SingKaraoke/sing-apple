@@ -107,6 +107,7 @@ private struct StageLyrics: View {
         var tv = host.settings.tv
         tv.lyricSize = 68
         tv.contextLines = 2
+        if host.nowPlaying.entry?.battle == true { tv.showSingerNames = true }
         tv.showPreviousLine = true
         tv.showNextLine = true
         tv.showTranslation = false

@@ -39,13 +39,14 @@ extension HostController {
         for d in mic.phones.devices {
             guard let k = phoneKeepers[d.padID] else { continue }
             let singer = d.singerID.flatMap { id in entry.singers.first { $0.id == id } ?? singers.first { $0.id == id } }
-            score(k, id: "phone-\(d.padID)", pad: d.padID, singer: singer, name: d.name, voice: d.voice)
+            let voice = d.voice ?? entry.singers.firstIndex { $0.id == d.singerID }.flatMap { part(of: $0, entry) }
+            score(k, id: "phone-\(d.padID)", pad: d.padID, singer: singer, name: d.name, voice: voice)
         }
         if mic.channelCount > 1, mic.usesMacMic {
             for (i, s) in entry.singers.prefix(4).enumerated() {
                 let ch = settings.playback.micSlots.indices.contains(i) ? settings.playback.micSlots[i] : i
                 guard ch < mic.channelCount else { continue }
-                score(channelKeepers[ch], id: "input-\(ch)", pad: nil, singer: s, name: s.name, voice: nil)
+                score(channelKeepers[ch], id: "input-\(ch)", pad: nil, singer: s, name: s.name, voice: part(of: i, entry))
             }
         }
         return out
@@ -54,7 +55,8 @@ extension HostController {
     /// Splits a duet by the lyrics' singer parts: the first singer takes the first voice, and so on.
     func duetScores(_ entry: QueueEntry) -> [RankedName]? {
         guard entry.singers.count >= 2, let l = lyrics, l.isDuet else { return nil }
-        let voices = l.agents.filter { !$0.isGroup }.map(\.id)
+        // In order of appearance, like every screen numbers them.
+        let voices = l.voices
         guard voices.count >= 2 else { return nil }
         var out: [RankedName] = []
         for (i, singer) in entry.singers.prefix(voices.count).enumerated() {
@@ -131,19 +133,16 @@ extension HostController {
 
 #if os(macOS)
 extension HostController {
-    /// Battle: singers alternate line by line (or take their duet part), each scored on their own lines.
-    func battleScores(_ entry: QueueEntry) -> [RankedName]? {
-        if let duet = duetScores(entry) { return duet }
-        guard let l = lyrics, entry.singers.count >= 2 else { return nil }
-        let n = entry.singers.count
-        var out: [RankedName] = []
-        for (i, singer) in entry.singers.enumerated() {
-            let ranges = l.lines.enumerated().filter { $0.offset % n == i }.map { ($0.element.start, $0.element.end) }
-            if let r = scoreKeeper.result(track: pitchTrack, upTo: playback.duration, tolerance: scoreTolerance, during: { t in ranges.contains { t >= $0.0 - 0.2 && t <= $0.1 + 0.2 } }) {
-                out.append(RankedName(name: singer.name, count: r.total, colorHex: singer.colorHex))
-            }
-        }
-        return out.isEmpty ? nil : out
+    /// The lyrics as sung on this stage: in a battle, each singer's turns are parts of their own.
+    func onStage(_ l: Lyrics) -> Lyrics {
+        guard let e = nowPlaying.entry, e.battle == true else { return l }
+        return l.battle(between: e.singers.map(\.name))
+    }
+
+    /// The part the i-th singer of the queue entry takes: the first singer the first voice, and so on, as the tablets show it.
+    func part(of i: Int, _ entry: QueueEntry?) -> String? {
+        guard let entry, entry.singers.count >= 2, let v = lyrics?.voices, v.count >= 2 else { return nil }
+        return v[safe: i]
     }
 
     public func setLoop(start: Int?, end: Int?) {

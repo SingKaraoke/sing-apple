@@ -191,6 +191,26 @@ extension Lyrics {
         return seen
     }
 
+    /// A battle's lyrics: each singer has their own part, named after them, so every screen shows whose turn it is.
+    /// A duet with as many parts as singers keeps its parts; any other song is shared out line by line.
+    public func battle(between names: [String]) -> Lyrics {
+        guard names.count >= 2, kind >= .line, lines.count >= names.count else { return self }
+        var out = self
+        if voices.count == names.count {
+            for (v, name) in zip(voices, names) {
+                if let i = out.agents.firstIndex(where: { $0.id == v }) { out.agents[i].name = name } else { out.agents.append(Agent(id: v, name: name)) }
+            }
+            return out
+        }
+        out.agents = names.enumerated().map { Agent(id: "battle-\($0.offset + 1)", name: $0.element) }
+        var turn = 0
+        for i in out.lines.indices where !out.lines[i].text.trimmingCharacters(in: .whitespaces).isEmpty {
+            out.lines[i].agent = out.agents[turn % names.count].id
+            turn += 1
+        }
+        return out
+    }
+
     /// Which voice sings this line when the song has two or more; nil for one voice or for everyone together.
     public func voiceIndex(of line: LyricLine) -> Int? {
         let v = voices

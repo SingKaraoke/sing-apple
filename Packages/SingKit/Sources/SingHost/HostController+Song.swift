@@ -58,7 +58,7 @@ extension HostController {
         try? await library.update(id) { $0.lyricOffsetMs = 0; $0.lyricsKind = l.kind }
         if nowPlaying.entry?.song.id == id {
             nowPlaying.lyricOffsetMs = 0
-            lyrics = l
+            lyrics = onStage(l)
             scheduleBroadcast()
         }
         await reloadLibrary()
