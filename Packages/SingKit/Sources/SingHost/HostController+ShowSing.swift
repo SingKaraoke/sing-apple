@@ -42,6 +42,7 @@ extension HostController {
         return out
     }
 
+    /// Asked each time a mic comes or goes. A battle keeps the mics it started with.
     func refreshShowMics() {
         guard var g = show else { return }
         showSources = showMics(g.state.players)

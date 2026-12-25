@@ -40,6 +40,7 @@ extension HostController {
             throw ErrorBody(code: "mic", message: "The Mac could not start the sound for wireless mics.")
         }
         audit(pad.name, "started using this device as a mic")
+        refreshShowMics()
         scheduleBroadcast()
         return PhoneMicSession(port: Int(p), key: key.base64EncodedString())
     }
@@ -47,6 +48,7 @@ extension HostController {
     public func stopPhoneMic(pad: PadIdentity) {
         mic.phones.revoke(pad.padID)
         syncMicEngine()
+        refreshShowMics()
         scheduleBroadcast()
     }
 

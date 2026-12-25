@@ -381,4 +381,71 @@ struct ShowLiveTests {
         h.setMode(.karaoke)
         #expect(h.show == nil && h.showSuspended?.evening?.index == 1)
     }
+
+    /// A show, then the karaoke as always, then a battle queued like any song.
+    @Test(.timeLimit(.minutes(1))) func theKaraokeIsAsItWasAfterAShow() async throws {
+        let h = try await makeShowHost(songs: 3)
+        h.settings.playback.countdownBetweenSongs = false
+        ShowHostTests().phones(h, 2)
+        h.connectedPads = [pad(0), pad(1)]
+        try await h.showStart(ShowSetup(kind: .relay, players: [player(0), player(1)], seed: 4), pad: nil)
+        #expect(await eventually(12) { h.show?.state.phase == .singing && h.playback.position > 0.5 })
+        #expect(h.micGate != nil)
+        h.setMode(.karaoke)
+        #expect(h.micGate == nil && !h.playback.isPlaying && h.nowPlaying.state == .idle)
+
+        let lea = try await h.addSinger(name: "Léa", emoji: nil, padID: nil), tom = try await h.addSinger(name: "Tom", emoji: nil, padID: nil)
+        try await h.enqueue(songID: h.songs[0].id, singerIDs: [lea.id], playNext: false, by: nil)
+        #expect(await eventually(5) { h.nowPlaying.state == .playing && h.playback.position > 0.5 })
+        #expect(h.liveBattle == nil && !h.showSinging)
+        h.seek(to: h.duration - 0.5)
+        #expect(await eventually(5) { h.nowPlaying.state == .finished })
+        #expect(h.lastResult?.songTitle == h.songs[0].title)
+        h.stopPlayback()
+
+        h.mic.phones.device("pad0")?.singerID = lea.id
+        h.mic.phones.device("pad1")?.singerID = tom.id
+        try await h.enqueue(songID: h.songs[1].id, singerIDs: [lea.id, tom.id], playNext: false, by: nil, liveBattle: true)
+        #expect(await eventually(5) { h.nowPlaying.state == .playing && h.liveBattle != nil })
+        #expect(h.nowPlaying.entry?.battle == nil && h.lyrics?.voices.isEmpty == true, "everyone sings every line")
+        #expect(h.liveStateSnapshot.liveBattle?.ranking.count == 2)
+        for t in stride(from: 0.0, to: 60, by: 0.033) { h.liveBattle?.meters["\(tom.id)"]?.add(time: t, sung: 60, track: h.pitchTrack, lyrics: h.lyrics, tolerance: 1) }
+        h.seek(to: h.duration - 0.5)
+        #expect(await eventually(5) { h.nowPlaying.state == .finished })
+        #expect(h.lastResult?.title == "Tom wins the battle!" && h.lastResult?.perSinger?.first?.name == "Tom")
+        #expect((30...60).contains(h.lastResult?.perSinger?.first?.count ?? 0) && h.liveBattle == nil)
+        #expect(h.lastError == nil)
+        h.stopPlayback()
+    }
+}
+
+/// A Mac without the app, for the simulators: SING_SERVE=<seconds> swift test --filter ShowServer, then pair on port 47820 with 246810.
+/// Commands are read from <folder>/command, one per line: a client message in JSON, sent as the Mac.
+@MainActor @Suite(.enabled(if: ProcessInfo.processInfo.environment["SING_SERVE"] != nil))
+struct ShowServer {
+    @Test func serve() async throws {
+        let env = ProcessInfo.processInfo.environment
+        let made = try await makeShowHost(songs: 8)
+        let h = try HostController(paths: made.paths, modelURL: made.paths.models.appendingPathComponent("none.mlmodelc"), port: 47820, advertise: false)
+        h.settings = made.settings
+        h.settings.show.joinSeconds = 20; h.settings.show.titleSeconds = 4; h.settings.show.resultSeconds = 6
+        h.hostCode = "246810"
+        await h.reloadLibrary()
+        h.antraDownloads.enabled = false
+        for (n, e, c) in [("Léa", "🎤", "#FF8A3D"), ("Hugo", "🎸", "#7BE07B"), ("Inès", "🦊", "#FFC145"), ("Malik", "🕺", "#B28DFF")] { try await h.addSinger(name: n, emoji: e, colorHex: c, padID: nil) }
+        h.startServer()
+        h.mode = .karaoke
+        let file = URL(fileURLWithPath: env["SING_COMMANDS"] ?? "/dev/null")
+        let end = Date.now.addingTimeInterval(Double(env["SING_SERVE"]!) ?? 60)
+        while Date.now < end {
+            try await Task.sleep(for: .milliseconds(500))
+            await h.tick()
+            guard let text = try? String(contentsOf: file, encoding: .utf8), !text.isEmpty else { continue }
+            try? "".write(to: file, atomically: true, encoding: .utf8)
+            for line in text.split(separator: "\n") {
+                if let m = try? SingProtocol.decoder().decode(ClientMessage.self, from: Data(line.utf8)) { do { try await h.handle(m, from: PadIdentity(padID: "mac", name: "Mac", role: .host)) } catch { print("REFUSED", error) } } else { print("BAD", line) }
+            }
+            print("STATE", h.mode?.rawValue ?? "-", h.show?.state.segment.rawValue ?? "-", h.show?.state.phase.rawValue ?? "-", h.connectedPads.map(\.name), h.mic.phones.devices.map(\.name), h.lastError ?? "")
+        }
+    }
 }

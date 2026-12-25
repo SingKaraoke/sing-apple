@@ -122,10 +122,11 @@ struct RelayTakeover: View {
         if s.phase == .singing, !s.paused, let next = s.relay?.next, next.kind == "solo", let p = s.player(next.playerIDs.first), p.padID == model.saved?.padID {
             TimelineView(.periodic(from: .now, by: 0.1)) { _ in
                 let left = Double(next.startMs) / 1000 - model.position
-                if left > -0.4, left < 8 {
+                if left > -0.4, left <= model.state.settings.show.relayAnnounceSeconds + 0.05 {
+                    let handed = model.myShowPlayers(s).count > 1 || s.sharedMic
                     VStack(spacing: 10) {
-                        if model.myShowPlayers(s).count > 1 || s.sharedMic { Text(say("Passez le micro à")).font(.system(size: 34, weight: .bold, design: .rounded)) }
-                        Text(left > 0 ? say("À toi, \(p.name)") : say("Chante !")).font(.system(size: 76, weight: .black, design: .rounded)).multilineTextAlignment(.center)
+                        if handed { Text(say("Passez le micro à")).font(.system(size: 34, weight: .bold, design: .rounded)) }
+                        Text(left > 0 ? (handed ? p.name : say("À toi, \(p.name)")) : say("Chante !")).font(.system(size: 76, weight: .black, design: .rounded)).multilineTextAlignment(.center)
                         if left > 0 { Text("\(Int(left.rounded(.up)))").font(.system(size: 300, weight: .black, design: .rounded)).monospacedDigit().contentTransition(.numericText(countsDown: true)) }
                     }
                     .foregroundStyle(ShowLook.ink)
@@ -254,6 +255,14 @@ struct BlindPad: View {
                     Text("\(s.blindValue(at: model.macNow, settings: model.state.settings.show))").font(.system(size: 54, weight: .black, design: .rounded)).monospacedDigit().foregroundStyle(ShowLook.gold)
                 }
             }
+            if let layer = b.layer, s.phase != .singOffer {
+                HStack(spacing: 10) {
+                    ForEach(0..<4, id: \.self) { i in
+                        Text(say(["Batterie", "Basse", "Instruments", "Voix"][i])).font(.headline.weight(.black)).foregroundStyle(i <= layer ? ShowLook.ink : .white.opacity(0.5))
+                            .frame(maxWidth: .infinity).padding(.vertical, 12).background(i <= layer ? ShowLook.answers[i] : ShowLook.panel, in: .capsule)
+                    }
+                }
+            }
             if let line = b.line, s.phase != .singOffer { Text(line).font(.system(size: 38, weight: .black, design: .rounded)).multilineTextAlignment(.center) }
             if s.phase == .singOffer {
                 offer(b)
@@ -283,10 +292,18 @@ struct BlindPad: View {
 
     private func choices(_ b: ShowBlindState, _ p: ShowPlayer) -> some View {
         let done = s.phase == .question && b.answered.contains(p.id)
-        return LazyVGrid(columns: [GridItem(.flexible(), spacing: 16), GridItem(.flexible())], spacing: 16) {
-            ForEach(b.choices ?? []) { c in
+        let all = b.choices ?? []
+        return VStack(spacing: 16) {
+            ForEach(Array(stride(from: 0, to: all.count, by: 2)), id: \.self) { row in
+                HStack(spacing: 16) { ForEach(all[row..<min(row + 2, all.count)]) { c in block(c, b, p, done: done) } }
+            }
+        }
+        .sensoryFeedback(.impact(weight: .heavy), trigger: chosen)
+    }
+
+    private func block(_ c: ShowChoice, _ b: ShowBlindState, _ p: ShowPlayer, done: Bool) -> some View {
                 let mine = chosen[p.id] == c.id
-                Button {
+                return Button {
                     chosen[p.id] = c.id
                     model.send(.showAnswer(.init(choice: c.id, playerID: p.id, index: b.index)))
                 } label: {
@@ -295,15 +312,12 @@ struct BlindPad: View {
                         if let d = c.detail { Text(d).font(.headline).opacity(0.7).lineLimit(1) }
                     }
                     .foregroundStyle(ShowLook.ink)
-                    .frame(maxWidth: .infinity, minHeight: 130).padding(12)
+                    .frame(maxWidth: .infinity, minHeight: 100, maxHeight: .infinity).padding(12)
                     .background(ShowLook.answers[c.id % 4], in: RoundedRectangle(cornerRadius: 32, style: .continuous))
                     .overlay { if mine { RoundedRectangle(cornerRadius: 32, style: .continuous).strokeBorder(.white, lineWidth: 6) } }
                     .opacity(done && !mine ? 0.3 : 1)
                 }
                 .buttonStyle(.plain).disabled(done)
-            }
-        }
-        .sensoryFeedback(.impact(weight: .heavy), trigger: chosen)
     }
 
     private func buzzers(_ b: ShowBlindState, _ mine: [ShowPlayer]) -> some View {
