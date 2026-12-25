@@ -246,6 +246,13 @@ struct QuizHome: View {
         .onChange(of: model.currentSingerID) { _, me in
             if let me, picked.isEmpty { picked = [me] }
         }
+        .onAppear {
+            // A new game starts from the quiz settings, "no limit" included.
+            let d = model.state.settings.quiz
+            timer = d.answerSeconds
+            finale = d.finale
+            rounds = min(20, max(3, d.partyRounds))
+        }
         .task {
             stats = try? await model.client?.quizStats()
             // The match starts from the title holder; the challenger is added next.
@@ -346,7 +353,7 @@ struct QuizHome: View {
             }
             Picker(say("Temps"), selection: $timer) {
                 Text(say("Temps illimité")).tag(0.0)
-                ForEach([15.0, 20, 30, 45, 60], id: \.self) { Text(say("\(Int($0)) s pour répondre")).tag($0) }
+                ForEach(Set([15.0, 20, 30, 45, 60, timer]).subtracting([0]).sorted(), id: \.self) { Text(say("\(Int($0)) s pour répondre")).tag($0) }
             }
             if format == .match { Toggle(say("Finale pour le gagnant"), isOn: $finale) }
             if format == .parcours { Toggle(say("Quitte ou double à la fin"), isOn: $finale) }
@@ -371,7 +378,10 @@ struct QuizHome: View {
     private func toggle(_ id: SingerID) {
         if let i = picked.firstIndex(of: id) { picked.remove(at: i) } else {
             picked.append(id)
-            if picked.count > maxPlayers { picked.removeFirst(picked.count - maxPlayers) }
+            if picked.count > maxPlayers {
+                // The title holder stays: a third pick replaces the challenger.
+                if format == .match, (stats?.holderSingerIDs ?? []).contains(picked[0]) { picked.remove(at: 1) } else { picked.removeFirst(picked.count - maxPlayers) }
+            }
         }
     }
 
@@ -390,7 +400,7 @@ struct QuizHome: View {
             }
         }
         model.send(.quizStart(QuizSetup(format: format, players: players, songID: format == .entrainement ? song?.id : nil,
-                                        strictness: strictness, answerSeconds: timer > 0 ? timer : nil,
+                                        strictness: strictness, answerSeconds: timer,
                                         finale: format == .match || format == .parcours ? finale : nil, partyRounds: format == .ensemble ? rounds : nil)))
     }
 }
@@ -1086,7 +1096,7 @@ struct QuizPostGame: View {
     @State private var shown = false
 
     var body: some View {
-        let ranked = q.players.sorted { (q.scores[$0.id] ?? 0) > (q.scores[$1.id] ?? 0) }
+        let ranked = q.ranking
         HStack(alignment: .top, spacing: 24) {
             VStack(alignment: .leading, spacing: 18) {
                 QuizWordmark(size: 48)

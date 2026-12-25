@@ -202,7 +202,12 @@ extension HostController {
         case .ensemble:
             break
         }
-        if let pad, setup.players.count == 1, setup.players[0].padID == nil { setup.players[0].padID = pad.padID }
+        // Started from the Mac, the player stays free: the tablet that sings takes them.
+        if let pad, pad.padID != "mac", setup.players.count == 1, setup.players[0].padID == nil { setup.players[0].padID = pad.padID }
+        // A single tablet in the room is handed from player to player. The party game needs one each, its answers being secret.
+        if setup.format != .ensemble, connectedPads.count == 1, let only = connectedPads.first?.padID {
+            for i in setup.players.indices where setup.players[i].padID == nil { setup.players[i].padID = only }
+        }
         if mode != .quiz { setMode(.quiz) }
         await buildQuizPool()
         let eligible = QuizPlanner.eligible(quizPool, settings: settings.quiz)
@@ -231,6 +236,7 @@ extension HostController {
         if mode != .quiz { setMode(.quiz) }
         quizSuspended = nil
         let next = q.resume()
+        quizThemeSongs = q.themeSongs ?? [:]
         quiz = q
         clearQuizSnapshot(q)
         scheduleBroadcast()
@@ -318,9 +324,14 @@ extension HostController {
         }
         let pool = QuizPlanner.eligible(quizPool, settings: q.settings)
         var rng = q.rng
-        let choices = q.format == .parcours
-            ? QuizPlanner.themes(pool, players: q.state.players, used: Set(q.usedSongIDs), rng: &rng)
-            : QuizPlanner.matchBoard(pool, players: q.state.players, used: Set(q.usedSongIDs), rng: &rng)
+        func board(_ used: Set<SongID>) -> [QuizThemeChoice] {
+            q.format == .parcours
+                ? QuizPlanner.themes(pool, players: q.state.players, used: used, rng: &rng)
+                : QuizPlanner.matchBoard(pool, players: q.state.players, used: used, rng: &rng)
+        }
+        // A small library: songs already heard come back rather than ending the run halfway.
+        var choices = board(Set(q.usedSongIDs))
+        if choices.isEmpty { choices = board(Set(q.usedSongIDs.suffix(1))) }
         q.rng = rng
         guard !choices.isEmpty else {
             quiz = q
@@ -330,6 +341,7 @@ extension HostController {
             return
         }
         quizThemeSongs = Dictionary(uniqueKeysWithValues: choices.map { ($0.theme.id, $0.songIDs) })
+        q.themeSongs = quizThemeSongs
         q.showBoard(choices.map(\.theme))
         quiz = q
         playback.playQuizLoop(Self.quizURL("quiz-board"), volume: quizVolume * 0.6)
@@ -360,13 +372,16 @@ extension HostController {
         let pool = QuizPlanner.eligible(quizPool, settings: q.settings)
         var rng = q.rng
         var picked: [QuizCandidate] = []
-        for allowUsed in [false, true] {
+        // The finale prefers a song that carries every step; failing that, one that starts it (another follows).
+        var passes = [(used: false, partial: false), (used: true, partial: false)]
+        if q.stage == .finale { passes += [(false, true), (true, true)] }
+        for (allowUsed, partial) in passes {
             var used = Set(q.usedSongIDs).union(picked.map(\.song.id))
             if allowUsed { used = Set(picked.map(\.song.id)) }
-            for _ in 0..<6 where picked.count < 2 {
+            for _ in 0..<40 where picked.count < 2 {
                 guard let c = QuizPlanner.pickSong(from: ids.isEmpty ? pool.map(\.song.id) : ids, pool: pool, level: q.roundLevel, used: used, rng: &rng) else { break }
                 used.insert(c.song.id)
-                if !quizPlans(for: c, q: q).isEmpty { picked.append(c) }
+                if !quizPlans(for: c, q: q, partial: partial).isEmpty { picked.append(c) }
             }
             if picked.count >= 2 { break }
         }
@@ -396,7 +411,7 @@ extension HostController {
     }
 
     /// The blanks a song gives for the round about to be played; empty when it has none that fit.
-    func quizPlans(for c: QuizCandidate, q: QuizEngine) -> [QuizBlankPlan] {
+    func quizPlans(for c: QuizCandidate, q: QuizEngine, partial: Bool = false) -> [QuizBlankPlan] {
         let duration = Double(c.song.durationMs) / 1000
         let lead = q.settings.leadInSeconds
         switch q.stage {
@@ -408,12 +423,13 @@ extension HostController {
             let ranges = (from...max(from, last)).map(QuizEngine.stepWords)
             let plans = QuizPlanner.blanks(in: c.lyrics, duration: duration, ranges: ranges, leadIn: lead)
             // The steps must all fit in the song; the double or nothing may go without.
-            return plans.count >= min(ranges.count, QuizEngine.finaleSteps.count - from) ? plans : []
+            return partial || plans.count >= min(ranges.count, QuizEngine.finaleSteps.count - from) ? plans : []
         default:
             if q.format == .duel {
-                // Each pair of turns asks the same number of words, one more after a tie.
-                let n = q.state.duelWords ?? 3
-                return QuizPlanner.blanks(in: c.lyrics, duration: duration, counts: (0..<8).map { n + $0 / 2 }, leadIn: lead)
+                // Both players of a pair sing the same number of words, in the same song.
+                let counts = Array(repeating: q.state.duelWords ?? 3, count: q.duelBlanks)
+                let plans = QuizPlanner.blanks(in: c.lyrics, duration: duration, counts: counts, leadIn: lead)
+                return plans.count == counts.count ? plans : []
             }
             let prefer: Bool? = q.format == .entrainement ? nil : (q.state.inFinale ? false : (q.roundLevel ?? 30) < 30)
             var rng = SeededRandom(seed: UInt64(c.song.id) &+ UInt64(q.state.round))
@@ -428,8 +444,8 @@ extension HostController {
         var rng = q.rng
         let level = q.state.inFinale ? 100 : (q.roundLevel ?? 20)
         var song = QuizPlanner.pickSong(from: ids, pool: pool, level: level, used: Set(q.usedSongIDs), rng: &rng)
-        if song == nil, q.stage == .common {
-            // A match goes to its end: with nothing new left, the shared song is one already heard, but not the last.
+        if song == nil {
+            // A game goes to its end: with nothing new left, a song already heard comes back, but not the last one.
             song = QuizPlanner.pickSong(from: ids.filter { $0 != q.state.song?.id }, pool: pool, level: level, used: [], rng: &rng)
         }
         q.rng = rng
@@ -440,7 +456,8 @@ extension HostController {
 
     func quizStartSong(_ c: QuizCandidate, attempt: Int = 0) async {
         guard var q = quiz else { return }
-        let plans = quizPlans(for: c, q: q)
+        var plans = quizPlans(for: c, q: q)
+        if plans.isEmpty, q.stage == .finale { plans = quizPlans(for: c, q: q, partial: true) }
         guard !plans.isEmpty, let record = try? await library.song(c.song.id) else {
             q.markUsed(c.song.id)
             quiz = q
@@ -471,8 +488,19 @@ extension HostController {
         if q.format == .duel {
             await quizWait(2.5, skippable: true)
             guard !Task.isCancelled else { return }
+            let words = q.state.duelWords ?? 3
+            var ready = quizSongRecord != nil && quizLyrics != nil && quizBlanks.indices.contains(quizBlankIndex)
+            if ready, let lyrics = quizLyrics, let record = quizSongRecord,
+               q.duelBlanks == 2 || quizBlanks[safe: quizBlankIndex + 1]?.words.count != words {
+                // A new pair (or a skipped blank): the next lines of the same song, at the size now asked.
+                let played = Array(quizBlanks[...quizBlankIndex])
+                let more = QuizPlanner.blanks(in: lyrics, duration: Double(record.durationMs) / 1000, counts: Array(repeating: words, count: q.duelBlanks),
+                                              leadIn: q.settings.leadInSeconds, played: played)
+                quizBlanks = played + more
+                ready = more.count == q.duelBlanks
+            }
             quizBlankIndex += 1
-            if quizBlankIndex < quizBlanks.count, quizSongRecord != nil {
+            if ready {
                 quiz?.setPhase(.songReveal)
                 scheduleBroadcast()
                 await quizWait(1.2)
@@ -512,6 +540,8 @@ extension HostController {
             return
         }
         quizOwnsPlayback = true
+        // A replay asked as the last answer was locked belongs to that round.
+        quizReplayPending = false
         playback.keyShift = 0
         playback.tempo = 1
         playback.guideVocal = QuizEngine.voiceLevel(quizVoice, at: plan.playFrom, blankStart: plan.startTime)
@@ -587,11 +617,19 @@ extension HostController {
 
     /// Waits for every answer to be locked, the timer, or a replay joker.
     func quizAwaitLocks() async {
+        var alone: Date?
         while !Task.isCancelled {
             try? await Task.sleep(for: .milliseconds(100))
             guard let q = quiz else { return }
             if q.state.paused { continue }
             if q.allLocked { break }
+            // Everyone who can answer has: a player without a tablet nor a mic does not hold the room.
+            if q.format == .ensemble, quizOnlyAbsentLeft(q) {
+                if alone == nil { alone = .now }
+                if let since = alone, Date.now.timeIntervalSince(since) > 10 { quizLockAll(); break }
+            } else {
+                alone = nil
+            }
             if quizReplayPending {
                 quizReplayPending = false
                 await quizReplayBeforeBlank()
@@ -607,10 +645,22 @@ extension HostController {
         await quizRevealRound()
     }
 
+    /// Someone has answered, and those left have no connected tablet nor any mic.
+    func quizOnlyAbsentLeft(_ q: QuizEngine) -> Bool {
+        let left = q.state.currentPlayerIDs.filter { q.state.guesses[$0]?.locked != true }
+        guard !left.isEmpty, left.count < q.state.currentPlayerIDs.count else { return false }
+        return left.allSatisfy { id in
+            let pad = q.state.player(id)?.padID
+            return quizListeners[id] == nil && !connectedPads.contains { $0.padID == pad }
+        }
+    }
+
     /// The "réécoute" joker: the 15 seconds before the blank, then the stop again.
     func quizReplayBeforeBlank() async {
         guard quizBlanks.indices.contains(quizBlankIndex) else { return }
         let plan = quizBlanks[quizBlankIndex]
+        // Whoever typed their answer keeps it: only the mics that were on listen again.
+        quizReplayListening = Set((quiz?.state.listening ?? [:]).filter(\.value).keys)
         quizMuteListeners()
         quiz?.replayMusic(true)
         playback.guideVocal = QuizEngine.voiceLevel(quizVoice, at: plan.startTime - 15, blankStart: plan.startTime)
@@ -626,7 +676,8 @@ extension HostController {
         await playback.haltSong(tape: settings.quiz.tapeStop, duration: 0.3)
         quizSetClock(running: false)
         quiz?.replayMusic(false)
-        quizListen(reset: false)
+        quizListen(reset: false, only: quizReplayListening)
+        quizReplayListening = []
         scheduleBroadcast()
     }
 
@@ -774,6 +825,8 @@ extension HostController {
     /// Typing takes over from the mic for that player until "Rechanter".
     func quizTyped(_ id: String) {
         quizListeners[id]?.mute()
+        quizReplayListening.remove(id)
+        quizPausedListening.remove(id)
         quiz?.setListening(id, false)
         quizSendTranscript(id, force: true)
         scheduleBroadcast()
@@ -826,6 +879,7 @@ extension HostController {
             guard q.roundRunning else { quizSkipWait?(); return }
             q.pause(false)
             quizPausedAt = nil
+            quizPausedListening = []
             stopQuizListeners()
             if quizOwnsPlayback { playback.pause() }
             playback.stopQuizLoop(fade: 0.3)
@@ -894,9 +948,9 @@ extension HostController {
         }
     }
 
-    func quizListen(reset: Bool) {
+    func quizListen(reset: Bool, only: Set<String>? = nil) {
         guard let q = quiz else { return }
-        for id in q.state.currentPlayerIDs where q.state.guesses[id]?.locked == false {
+        for id in q.state.currentPlayerIDs where q.state.guesses[id]?.locked == false && only?.contains(id) != false {
             guard let l = quizListeners[id] else { continue }
             if reset { l.listen() } else { l.resume() }
             quiz?.setListening(id, true)
@@ -1116,7 +1170,7 @@ extension HostController {
         guard let row = quizGameRow else { return }
         let scores = String(decoding: (try? JSONEncoder().encode(e.state.scores)) ?? Data("{}".utf8), as: UTF8.self)
         let winner = e.state.winnerIDs?.compactMap { e.state.player($0)?.name }.joined(separator: " & ")
-        let finale: String? = e.state.inFinale ? (e.state.title == "Légende" ? "won" : "lost") : (e.state.finaleOffered ? "banked" : nil)
+        let finale: String? = e.state.stage == .finale ? ((e.state.finaleSecured ?? 0) > 0 ? "won" : "lost") : e.state.inFinale ? (e.state.title == "Légende" ? "won" : "lost") : (e.state.finaleOffered ? "banked" : nil)
         let logs = e.pendingLogs
         if !logs.isEmpty { saveQuizRounds(logs, e) }
         quizGameRow = nil

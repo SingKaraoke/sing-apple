@@ -585,6 +585,16 @@ public struct QuizState: Codable, Sendable, Hashable {
         return [holder] + players.filter { $0.id != h }
     }
 
+    /// Final order: whoever won first (a tie keeps the title with its holder), then by points.
+    public var ranking: [QuizPlayer] {
+        let won = Set(winnerIDs ?? [])
+        return players.enumerated().sorted { a, b in
+            let (wa, wb) = (won.contains(a.element.id), won.contains(b.element.id))
+            let (sa, sb) = (scores[a.element.id] ?? 0, scores[b.element.id] ?? 0)
+            return wa != wb ? wa : sa != sb ? sa > sb : a.offset < b.offset
+        }.map(\.element)
+    }
+
     public func isIsolated(_ id: String) -> Bool { isolatedIDs?.contains(id) == true }
 
     /// Finale: the amount the step being played would secure (the double for the extra step).
