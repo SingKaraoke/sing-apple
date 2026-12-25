@@ -1713,6 +1713,8 @@ public final class HostController: HostAPI {
         case .setMode, .quizStart, .quizResume, .quizChooseTheme, .quizGuess, .quizEditWord, .quizResing, .quizLock, .quizJoker,
              .quizFinale, .quizOverride, .quizControl, .quizClaim, .quizVoice:
             try await handleQuiz(message, from: pad)
+        case .showStart, .showResume, .showJoin, .showLeave, .showTeam, .showAnswer, .showBuzz, .showJudge, .showSing, .showControl, .showProgram:
+            try await handleShow(message, from: pad)
         }
     }
 

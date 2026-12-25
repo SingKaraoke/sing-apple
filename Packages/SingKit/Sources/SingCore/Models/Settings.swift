@@ -13,6 +13,8 @@ public struct SingSettings: Codable, Sendable, Hashable {
     public var privacy = PrivacySettings()
     /// The "La Suite !" lyrics quiz.
     public var quiz = QuizSettings()
+    /// "Le Grand Show".
+    public var show = ShowSettings()
     /// Who may change each section: "guests", "hosts" (default) or "mac".
     public var locks: [String: String] = [:]
 
@@ -30,6 +32,7 @@ public struct SingSettings: Codable, Sendable, Hashable {
         network = (try? c.decode(NetworkSettings.self, forKey: .network)) ?? NetworkSettings()
         privacy = (try? c.decode(PrivacySettings.self, forKey: .privacy)) ?? PrivacySettings()
         quiz = (try? c.decode(QuizSettings.self, forKey: .quiz)) ?? QuizSettings()
+        show = (try? c.decode(ShowSettings.self, forKey: .show)) ?? ShowSettings()
         locks = (try? c.decode([String: String].self, forKey: .locks)) ?? [:]
     }
 }

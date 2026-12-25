@@ -4,6 +4,8 @@ import Foundation
 public enum AppMode: String, Codable, Sendable, CaseIterable {
     case karaoke
     case quiz
+    /// "Le Grand Show": relay, battle, blind test and the evening in teams.
+    case show
 }
 
 public enum QuizFormat: String, Codable, Sendable, CaseIterable {

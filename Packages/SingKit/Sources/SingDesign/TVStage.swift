@@ -120,6 +120,8 @@ public struct TVStageView: View {
             ModePickerStage(model: model, scale: scale).transition(.blurFade)
         case .quiz:
             QuizStage(model: model, scale: scale).transition(.opacity)
+        case .show:
+            ShowStage(model: model, time: time, scale: scale).transition(.opacity)
         case .karaoke:
             karaoke(scale: scale)
         }

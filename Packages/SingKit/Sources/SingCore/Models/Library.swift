@@ -83,6 +83,8 @@ public struct QueueEntry: Codable, Sendable, Hashable, Identifiable {
     public var estimatedStart: Date?
     /// Singers take turns line by line and the best one wins.
     public var battle: Bool?
+    /// Everyone sings the whole song at the same time, each on their own mic, with live points.
+    public var liveBattle: Bool?
 
     public init(id: String = UUID().uuidString, song: SongSummary, singers: [Singer], addedBy: String? = nil, addedAt: Date = .now, estimatedStart: Date? = nil) {
         self.id = id

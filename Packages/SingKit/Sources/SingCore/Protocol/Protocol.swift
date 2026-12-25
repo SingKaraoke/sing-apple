@@ -189,6 +189,12 @@ public struct LiveState: Codable, Sendable, Hashable {
     public var quiz: QuizState? = nil
     /// A suspended quiz game that "Reprendre la partie" picks up. Always sent by Macs that know the quiz.
     public var quizResumable: Bool? = nil
+    /// "Le Grand Show" in progress.
+    public var show: ShowState? = nil
+    /// A show set aside that can be picked up. Always sent by Macs that know it.
+    public var showResumable: Bool? = nil
+    /// The points of a battle queued as an ordinary karaoke song.
+    public var liveBattle: ShowScores? = nil
 
     /// The mode to show: nil means "not chosen yet" only on a Mac that knows modes, older ones are karaoke.
     public var effectiveMode: AppMode? { mode ?? (quizResumable == nil ? .karaoke : nil) }
@@ -238,6 +244,8 @@ public enum ServerMessage: Sendable {
     case livePitch(LivePitchFrame)
     /// What the recognizer hears a quiz player answer, up to 8 times a second.
     case quizTranscript(QuizTranscript)
+    /// The live ranking of a battle, about four times a second.
+    case showScores(ShowScores)
 
     public struct Hello: Codable, Sendable { public var server: ServerInfo; public var role: PadRole; public var padID: String
         public init(server: ServerInfo, role: PadRole, padID: String) { self.server = server; self.role = role; self.padID = padID } }
@@ -271,6 +279,7 @@ extension ServerMessage: Codable {
         case "meter": self = .meter(try c.decode(Meter.self, forKey: .data))
         case "livePitch": self = .livePitch(try c.decode(LivePitchFrame.self, forKey: .data))
         case "quizTranscript": self = .quizTranscript(try c.decode(QuizTranscript.self, forKey: .data))
+        case "showScores": self = .showScores(try c.decode(ShowScores.self, forKey: .data))
         case let other: throw DecodingError.dataCorruptedError(forKey: .type, in: c, debugDescription: "unknown type \(other)")
         }
     }
@@ -288,6 +297,7 @@ extension ServerMessage: Codable {
         case .meter(let v): try c.encode("meter", forKey: .type); try c.encode(v, forKey: .data)
         case .livePitch(let v): try c.encode("livePitch", forKey: .type); try c.encode(v, forKey: .data)
         case .quizTranscript(let v): try c.encode("quizTranscript", forKey: .type); try c.encode(v, forKey: .data)
+        case .showScores(let v): try c.encode("showScores", forKey: .type); try c.encode(v, forKey: .data)
         }
     }
 }
@@ -341,6 +351,43 @@ public enum ClientMessage: Sendable {
     case quizClaim(playerID: String)
     /// Volume of the original singers' voice for this game, 0 to 1 (faded out before every blank).
     case quizVoice(volume: Double)
+    case showStart(ShowSetup)
+    case showResume
+    /// This device takes a player: a free one, its singer's, or a new one (blind test, or while people take their places).
+    case showJoin(Show.Join)
+    case showLeave(playerID: String)
+    case showTeam(Show.Team)
+    case showAnswer(Show.Answer)
+    case showBuzz(Show.Buzz)
+    /// The host judges a spoken answer.
+    case showJudge(right: Bool)
+    /// Yes or no to singing the next line.
+    case showSing(Show.Sing)
+    case showControl(ShowCommand)
+    case showProgram(Show.Edit)
+
+    public enum Show {
+        public struct Join: Codable, Sendable, Hashable { public var playerID: String?; public var singerID: SingerID?; public var name: String?; public var teamID: String?
+            public init(playerID: String? = nil, singerID: SingerID? = nil, name: String? = nil, teamID: String? = nil) { self.playerID = playerID; self.singerID = singerID; self.name = name; self.teamID = teamID } }
+        public struct Team: Codable, Sendable, Hashable { public var playerID: String; public var teamID: String
+            public init(playerID: String, teamID: String) { self.playerID = playerID; self.teamID = teamID } }
+        public struct Answer: Codable, Sendable, Hashable { public var choice: Int; public var playerID: String?
+            /// The question it is for, so a late tap never answers the next one.
+            public var index: Int?
+            public init(choice: Int, playerID: String? = nil, index: Int? = nil) { self.choice = choice; self.playerID = playerID; self.index = index } }
+        public struct Buzz: Codable, Sendable, Hashable {
+            /// When the button was pressed, on the Mac's clock as this device knows it, in ms since 1970.
+            public var at: Double?; public var playerID: String?; public var index: Int?
+            public init(at: Double? = nil, playerID: String? = nil, index: Int? = nil) { self.at = at; self.playerID = playerID; self.index = index } }
+        public struct Sing: Codable, Sendable, Hashable { public var yes: Bool; public var playerID: String?
+            public init(yes: Bool, playerID: String? = nil) { self.yes = yes; self.playerID = playerID } }
+        public struct Edit: Codable, Sendable, Hashable {
+            /// "move", "remove", "replace" or "add".
+            public var action: String; public var segmentID: String?; public var toIndex: Int?; public var kind: ShowSegmentKind?
+            public init(action: String, segmentID: String? = nil, toIndex: Int? = nil, kind: ShowSegmentKind? = nil) { self.action = action; self.segmentID = segmentID; self.toIndex = toIndex; self.kind = kind } }
+        struct Judge: Codable { var right: Bool }
+        struct Control: Codable { var command: ShowCommand }
+    }
 
     public enum Quiz {
         public struct Guess: Codable, Sendable, Hashable { public var words: [String]; public var playerID: String?
@@ -361,8 +408,8 @@ public enum ClientMessage: Sendable {
         struct Empty: Codable {}
     }
 
-    public struct Enqueue: Codable, Sendable { public var songID: SongID; public var singerIDs: [SingerID]; public var playNext: Bool; public var battle: Bool?
-        public init(songID: SongID, singerIDs: [SingerID], playNext: Bool = false, battle: Bool? = nil) { self.songID = songID; self.singerIDs = singerIDs; self.playNext = playNext; self.battle = battle } }
+    public struct Enqueue: Codable, Sendable { public var songID: SongID; public var singerIDs: [SingerID]; public var playNext: Bool; public var battle: Bool?; public var liveBattle: Bool?
+        public init(songID: SongID, singerIDs: [SingerID], playNext: Bool = false, battle: Bool? = nil, liveBattle: Bool? = nil) { self.songID = songID; self.singerIDs = singerIDs; self.playNext = playNext; self.battle = battle; self.liveBattle = liveBattle } }
     public struct Request: Codable, Sendable { public var track: CatalogTrack; public var singerIDs: [SingerID]
         public init(track: CatalogTrack, singerIDs: [SingerID]) { self.track = track; self.singerIDs = singerIDs } }
     public struct Move: Codable, Sendable { public var entryID: String; public var toIndex: Int
@@ -418,6 +465,17 @@ extension ClientMessage: Codable {
         case "quizControl": self = .quizControl(try c.decode(Quiz.Control.self, forKey: .data).command)
         case "quizClaim": self = .quizClaim(playerID: try c.decode(Quiz.Claim.self, forKey: .data).playerID)
         case "quizVoice": self = .quizVoice(volume: try c.decode(Quiz.Voice.self, forKey: .data).volume)
+        case "showStart": self = .showStart(try c.decode(ShowSetup.self, forKey: .data))
+        case "showResume": self = .showResume
+        case "showJoin": self = .showJoin(try c.decode(Show.Join.self, forKey: .data))
+        case "showLeave": self = .showLeave(playerID: try c.decode(Quiz.Claim.self, forKey: .data).playerID)
+        case "showTeam": self = .showTeam(try c.decode(Show.Team.self, forKey: .data))
+        case "showAnswer": self = .showAnswer(try c.decode(Show.Answer.self, forKey: .data))
+        case "showBuzz": self = .showBuzz(try c.decode(Show.Buzz.self, forKey: .data))
+        case "showJudge": self = .showJudge(right: try c.decode(Show.Judge.self, forKey: .data).right)
+        case "showSing": self = .showSing(try c.decode(Show.Sing.self, forKey: .data))
+        case "showControl": self = .showControl(try c.decode(Show.Control.self, forKey: .data).command)
+        case "showProgram": self = .showProgram(try c.decode(Show.Edit.self, forKey: .data))
         case let other: throw DecodingError.dataCorruptedError(forKey: .type, in: c, debugDescription: "unknown type \(other)")
         }
     }
@@ -457,6 +515,17 @@ extension ClientMessage: Codable {
         case .quizControl(let v): try c.encode("quizControl", forKey: .type); try c.encode(Quiz.Control(command: v), forKey: .data)
         case .quizClaim(let id): try c.encode("quizClaim", forKey: .type); try c.encode(Quiz.Claim(playerID: id), forKey: .data)
         case .quizVoice(let v): try c.encode("quizVoice", forKey: .type); try c.encode(Quiz.Voice(volume: v), forKey: .data)
+        case .showStart(let v): try c.encode("showStart", forKey: .type); try c.encode(v, forKey: .data)
+        case .showResume: try c.encode("showResume", forKey: .type); try c.encode(Quiz.Empty(), forKey: .data)
+        case .showJoin(let v): try c.encode("showJoin", forKey: .type); try c.encode(v, forKey: .data)
+        case .showLeave(let id): try c.encode("showLeave", forKey: .type); try c.encode(Quiz.Claim(playerID: id), forKey: .data)
+        case .showTeam(let v): try c.encode("showTeam", forKey: .type); try c.encode(v, forKey: .data)
+        case .showAnswer(let v): try c.encode("showAnswer", forKey: .type); try c.encode(v, forKey: .data)
+        case .showBuzz(let v): try c.encode("showBuzz", forKey: .type); try c.encode(v, forKey: .data)
+        case .showJudge(let r): try c.encode("showJudge", forKey: .type); try c.encode(Show.Judge(right: r), forKey: .data)
+        case .showSing(let v): try c.encode("showSing", forKey: .type); try c.encode(v, forKey: .data)
+        case .showControl(let v): try c.encode("showControl", forKey: .type); try c.encode(Show.Control(command: v), forKey: .data)
+        case .showProgram(let v): try c.encode("showProgram", forKey: .type); try c.encode(v, forKey: .data)
         }
     }
 }

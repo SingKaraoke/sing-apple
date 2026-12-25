@@ -100,6 +100,8 @@ public struct ScoreKeeper: Sendable {
         frames.removeAll { $0.time >= time }
     }
 
+    func frames(from start: TimeInterval, to end: TimeInterval) -> [Frame] { frames.filter { $0.time >= start && $0.time <= end } }
+
     public var voicedCount: Int { frames.filter { $0.midi != nil }.count }
 
     /// The middle 80% of the notes the voice really reached, transposition included, as a comfortable range.

@@ -76,6 +76,7 @@ public extension AppMode {
         switch self {
         case .karaoke: say("Karaoké")
         case .quiz: say("La Suite !")
+        case .show: say("Le Grand Show")
         }
     }
 
@@ -83,6 +84,7 @@ public extension AppMode {
         switch self {
         case .karaoke: "music.mic"
         case .quiz: "text.word.spacing"
+        case .show: "theatermasks.fill"
         }
     }
 }
