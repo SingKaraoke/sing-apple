@@ -64,6 +64,17 @@ input::placeholder{color:var(--sub)}
 .hidden{display:none}
 .x{width:36px;height:36px;border-radius:50%;background:var(--glass);border:1px solid var(--stroke)}
 .empty{color:var(--sub);padding:12px 4px}
+.ans{display:grid;gap:12px;margin-top:14px}
+.ans button,.buzz{color:#1B0F1C;font-weight:850;border-radius:26px;padding:16px 18px;min-height:84px;font-size:20px;text-align:left;display:flex;align-items:center;gap:14px;touch-action:manipulation}
+.ans b{flex:none;width:44px;height:44px;border-radius:50%;background:#1B0F1C;display:grid;place-items:center}
+.ans small{display:block;font-size:14px;font-weight:650;opacity:.75}
+.ans .dim{opacity:.28}.ans .mine{box-shadow:0 0 0 5px #fff}
+.buzz{width:min(78vw,340px);height:min(78vw,340px);margin:26px auto;border-radius:50%;justify-content:center;font-size:44px;touch-action:none;user-select:none;-webkit-user-select:none}
+.buzz:active{transform:scale(.94)}
+.big{font-size:30px;font-weight:900;line-height:1.15;letter-spacing:-.02em}
+.val{font-size:52px;font-weight:900;color:#FFC145;font-variant-numeric:tabular-nums}
+.rk{display:flex;gap:12px;align-items:center;padding:10px 14px;border-radius:18px;margin-top:8px;color:#1B0F1C;font-weight:800}
+.rk span:last-child{margin-left:auto;font-variant-numeric:tabular-nums}
 </style>
 </head>
 <body>
@@ -117,11 +128,13 @@ function connect() {
   if (!store.token) return;
   try { ws?.close() } catch {}
   ws = new WebSocket(`ws://${location.hostname}:${Number(location.port || 80) + 1}/v1/live`);
+  syncClock();
   ws.onopen = () => ws.send(JSON.stringify({ type: "auth", data: { token: store.token } }));
   ws.onmessage = e => {
     const m = JSON.parse(e.data);
     if (m.type === "state") { state = m.data; paint(); loadLyrics() }
     else if (m.type === "position" && state) { state.nowPlaying.positionMs = m.data.positionMs; state.nowPlaying.positionAt = m.data.at }
+    else if (m.type === "showScores" && state?.show) { state.show.ranking = m.data.ranking; state.show.teamRanking = m.data.teamRanking; paint() }
     else if (m.type === "youreUp" && m.data.singerID === store.singer && m.data.songsAway <= 2) toast(m.data.songsAway === 1 ? "You're up next! 🎤" : `You're up in ${m.data.songsAway} songs`);
     else if (m.type === "toast") toast(m.data.message);
     else if (m.type === "error") { toast(m.data.message); if (m.data.code === "unauthorized") { store.token = null; render() } }
@@ -163,6 +176,8 @@ function paint() {
   if (!store.token) return;
   const app = $("#app");
   if (state && !singer() && tab !== "me") tab = "me";
+  if (state?.mode === "show" && state.show && singer()) { $("#tabs").classList.add("hidden"); app.innerHTML = showView(state.show); bindShow(state.show); return }
+  $("#tabs").classList.remove("hidden");
   document.querySelectorAll("#tabs button").forEach(b => b.classList.toggle("on", b.dataset.tab === tab));
   if (tab === "now") app.innerHTML = nowView();
   else if (tab === "queue") app.innerHTML = queueView();
@@ -203,6 +218,76 @@ function rowQueue(q, i) {
 function queueView() {
   return `<h1>Queue</h1><div class="card">${state?.queue?.map(rowQueue).join("") || `<div class="empty">The queue is empty.</div>`}</div>`;
 }
+
+// Le Grand Show: a phone plays the blind test and follows the rest. Browsers give no mic over plain HTTP.
+const FR = (navigator.language || "en").startsWith("fr"), L = (fr, en) => FR ? fr : en;
+const COLORS = ["#FFC145", "#7BE07B", "#B28DFF", "#FF8A3D"];
+const KINDS = { layers: ["Couche par couche", "Layer by layer"], riff: ["Le riff", "The riff"], intro: ["L'intro", "The intro"], helium: ["Voix de souris", "Mouse voice"], missingWords: ["Mots manquants", "Missing words"] };
+const GAMES = { relay: ["Le Relais", "The Relay"], battle: ["Battle", "Battle"], blind: ["Blind test", "Blind test"], ensemble: ["La Suite !", "La Suite !"], solo: ["Solo", "Solo"] };
+const TEAMS = { "Les Lampions": "The Lanterns", "Les Cigales": "The Cicadas", "Les Comètes": "The Comets", "Les Tambours": "The Drums" };
+const named = n => FR ? n : TEAMS[n] || n;
+let clock = 0, myAnswer = {}, asked = "", buzzedFor = "";
+
+/* The quickest of a few round trips gives the closest clock: buzzers are judged by it. */
+async function syncClock() {
+  let best = Infinity;
+  for (let i = 0; i < 5; i++) try { const t0 = Date.now(), r = await (await fetch("/v1/info")).json(), trip = Date.now() - t0; if (r.time && trip < best) { best = trip; clock = r.time - t0 - trip / 2 } } catch {}
+}
+const macNow = () => Date.now() + clock;
+function blindValue(s) {
+  const b = s.blind, all = state.settings?.show?.answerSeconds || 20;
+  if (!b || b.layer != null || s.phase !== "question" || s.paused || !s.timerEndsAt) return b?.value ?? 0;
+  const k = Math.min(1, Math.max(0, 1 - (s.timerEndsAt - macNow()) / 1000 / all));
+  return Math.round((1000 - 800 * k) / 10) * 10;
+}
+const board = s => (s.teams.length ? s.teamRanking : s.ranking).slice(0, 8).map(r => `<div class="rk" style="background:${esc(r.colorHex)}"><span>${r.place}</span><span>${esc(named(r.name))}</span><span>${r.points.toLocaleString()}</span></div>`).join("");
+
+function showView(s) {
+  const mine = s.players.filter(p => p.padID === store.padID), me = mine[0], b = s.blind;
+  const head = `<p class="sub" style="margin:0">${esc(L(...GAMES[s.segment]))}</p>`;
+  const join = me ? "" : `<button class="btn" id="showJoin" style="margin-top:16px">${L("Je joue aussi", "I'm playing too")}</button>`;
+  if (s.phase === "lobby") return `<h1>${L("Le Grand Show", "The Big Show")}</h1>${me ? `<div class="card up"><div class="big">${esc(me.name)}${L(", ta place est prise", ", you're in")}</div></div>` : join}
+    ${s.kind !== "blind" ? `<p class="sub">${L("Un navigateur ne peut pas servir de micro : pour chanter, ouvre l'application Sing! sur cet appareil. Ici, tu joues les blind tests et tu suis le reste.", "A browser cannot be a mic: to sing, open the Sing! app on this device. Here you play the blind tests and follow the rest.")}</p>` : ""}
+    <div class="chips">${s.players.map(p => `<span class="chip"><span class="dot" style="background:${esc(p.colorHex)}"></span>${esc(p.name)}</span>`).join("")}</div>`;
+  if (b && ["question", "buzzed", "reveal", "singOffer", "singNext"].includes(s.phase)) {
+    if (asked !== s.gameID + b.index) { asked = s.gameID + b.index; myAnswer = {} }
+    const top = `${head}<div style="display:flex;align-items:center;gap:12px"><div class="grow"><div class="big">${esc(L(...KINDS[b.kind]))}</div><div class="sub">${b.index + 1} / ${b.total}</div></div><div class="val" id="val">${blindValue(s)}</div></div>
+      ${b.line && s.phase !== "singNext" ? `<p class="big" style="text-align:center">${esc(b.line)}</p><p class="sub" style="text-align:center">${esc(b.lineSong)}</p>` : ""}`;
+    if (s.phase === "reveal") {
+      const won = me && b.gained?.[me.id];
+      return `${top}${me ? `<div class="rk" style="background:${won ? "#7BE07B" : "#FF7A45"}"><span class="big">${won ? "+" + won : L("Raté", "Missed")}</span></div>` : ""}
+        <h2>${L("C'était", "It was")}</h2><div class="now">${b.song?.hasArtwork ? artImg(b.song) : ""}<div><div class="big">${esc(b.answer)}</div><div class="sub">${esc(b.kind === "missingWords" ? b.song?.title + " · " + b.song?.artist : b.song?.artist)}</div></div></div>${board(s)}`;
+    }
+    if (s.phase === "singOffer" || s.phase === "singNext") { const p = s.players.find(x => x.id === b.singer); return `${head}<p class="big">${esc(p?.name)} ${L("chante pour doubler ses points", "sings to double their points")}</p>${board(s)}` }
+    if (!me) return top + join;
+    const p = mine.find(x => !b.answered.includes(x.id) && !b.lockedOut.includes(x.id)) || me;
+    if (s.phase === "buzzed" && b.buzzed !== p.id && !mine.some(x => x.id === b.buzzed)) return `${top}<p class="big" style="text-align:center;margin-top:40px">${esc(s.players.find(x => x.id === b.buzzed)?.name)} ${L("a buzzé", "buzzed")}</p>`;
+    if (s.phase === "buzzed" && b.aloud) return `${top}<p class="big" style="text-align:center;margin-top:40px">${L("Dis-le à voix haute !", "Say it out loud!")}</p>`;
+    if (b.mode === "buzzer" && s.phase === "question") { const out = b.lockedOut.includes(p.id); return `${top}<button class="buzz" id="buzz" data-p="${esc(p.id)}" ${out ? "disabled" : ""} style="background:${out ? "#777" : esc(p.colorHex)}">${out ? L("Raté", "Missed") : "Buzz !"}</button>` }
+    const who = s.phase === "buzzed" ? mine.find(x => x.id === b.buzzed) || p : p, picked = myAnswer[who.id], done = s.phase === "question" && (b.answered.includes(who.id) || picked != null);
+    return `${top}${mine.length > 1 ? `<p class="big" style="color:${esc(who.colorHex)}">${esc(who.name)}</p>` : ""}<div class="ans">${(b.choices || []).map(c => `<button data-c="${c.id}" data-p="${esc(who.id)}" ${done ? "disabled" : ""} class="${picked === c.id ? "mine" : done ? "dim" : ""}" style="background:${COLORS[c.id % 4]}"><b style="color:${COLORS[c.id % 4]}">${"ABCD"[c.id % 4]}</b><span>${esc(c.title)}${c.detail ? `<small>${esc(c.detail)}</small>` : ""}</span></button>`).join("")}</div>`;
+  }
+  if (s.phase === "singing" || s.phase === "title" || s.phase === "countdown") {
+    const on = s.relay?.current?.playerIDs?.map(id => s.players.find(p => p.id === id)?.name).filter(Boolean).join(" & ");
+    return `${head}<div class="big">${esc(s.song?.title || L(...GAMES[s.segment]))}</div><p class="sub">${esc(s.song?.artist || "")}</p>${on ? `<div class="card up"><div class="big">${esc(on)}</div></div>` : ""}
+      <p class="sub">${L("Un navigateur ne peut pas servir de micro : pour chanter, ouvre l'application Sing!.", "A browser cannot be a mic: to sing, open the Sing! app.")}</p>${s.segment === "battle" ? board(s) : ""}`;
+  }
+  const e = s.evening;
+  if (e && ["scoreboard", "ceremony", "gameOver"].includes(s.phase)) return `<h1>${L("Le tableau", "The board")}</h1>${e.board.map(r => `<div class="rk" style="background:${esc(r.colorHex)}"><span class="big">${r.place}</span><span class="big">${esc(named(r.name))}</span><span class="big">${r.points}</span></div>`).join("")}
+    ${s.phase === "scoreboard" ? `<h2>${L("À suivre", "Up next")}</h2><div class="card">${e.segments.slice(e.index, e.index + 4).map(g => `<div class="row"><div class="grow title">${esc(L(...GAMES[g.kind]))}</div>${g.finale ? "<b>×2</b>" : ""}</div>`).join("")}</div>` : ""}${join}`;
+  return `<h1>${s.phase === "gameOver" ? L("Partie terminée", "Game over") : L("Résultats", "Results")}</h1>${board(s)}`;
+}
+
+function bindShow(s) {
+  const j = $("#showJoin"), known = s.players.find(p => p.singerID === store.singer);
+  if (j) j.onclick = () => send("showJoin", { singerID: store.singer });
+  if (known && !known.padID && ["lobby", "scoreboard", "question"].includes(s.phase) && known._asked !== s.gameID) { known._asked = s.gameID; send("showJoin", { playerID: known.id }) }
+  document.querySelectorAll("[data-c]").forEach(b => b.onclick = () => { myAnswer[b.dataset.p] = Number(b.dataset.c); send("showAnswer", { choice: Number(b.dataset.c), playerID: b.dataset.p, index: s.blind.index }); if (s.phase === "question") paint() });
+  const z = $("#buzz");
+  // As the finger lands, not when it lifts.
+  if (z) z.onpointerdown = e => { e.preventDefault(); const key = s.gameID + s.blind.index + "/" + s.blind.lockedOut.length; if (buzzedFor === key) return; buzzedFor = key; send("showBuzz", { at: Math.round(macNow()), playerID: z.dataset.p, index: s.blind.index }); navigator.vibrate?.(40) };
+}
+setInterval(() => { const v = $("#val"); if (v && state?.show) v.textContent = blindValue(state.show) }, 100);
 
 let ratings = {}, ratingsFor = null, favOnly = false;
 async function loadRatings() {

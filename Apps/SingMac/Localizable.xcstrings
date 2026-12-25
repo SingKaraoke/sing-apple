@@ -6600,7 +6600,37 @@
     "👏 %lld": {},
     "🥇": {},
     "🥈": {},
-    "🥉": {}
+    "🥉": {},
+    "Live battle: everyone sings together, each on their own mic": {
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Battle en direct : tout le monde chante ensemble, chacun à son micro"
+          }
+        }
+      }
+    },
+    "Switch to Le Grand Show": {
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Passer au Grand Show"
+          }
+        }
+      }
+    },
+    "Karaoke, La Suite ! or Le Grand Show (⌘⇧M)": {
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Karaoké, La Suite ! ou Le Grand Show (⌘⇧M)"
+          }
+        }
+      }
+    }
   },
   "version": "1.0"
 }

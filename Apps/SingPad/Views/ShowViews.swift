@@ -155,7 +155,7 @@ struct ShowMine: View {
                         ShowFace(p, size: 40)
                         Text(p.name).fontWeight(.black)
                         if s.segment == .battle, let r = ranks.first(where: { $0.id == p.id }) {
-                            Text(say("\(r.place)e sur \(ranks.count)")).fontWeight(.bold)
+                            Text(r.place == 1 ? say("1er sur \(ranks.count)") : say("\(r.place)e sur \(ranks.count)")).fontWeight(.bold)
                             Text(r.points.formatted()).monospacedDigit().fontWeight(.black)
                         } else if s.battle?.silent.contains(p.id) == true || s.micless.contains(p.id) {
                             Label(say("Sans micro"), systemImage: "mic.slash.fill")

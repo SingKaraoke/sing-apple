@@ -4,7 +4,7 @@ import Testing
 @testable import SingCore
 @testable import SingHost
 
-/// Ready songs of 100 s with their stems, lyrics and melody, without the model, the speakers or the network.
+/// Ready songs of 130 s with their stems, lyrics and melody, without the model, the speakers or the network.
 @MainActor
 func makeShowHost(songs count: Int = 6, stems: Bool = true) async throws -> HostController {
     let paths = SingPaths(root: FileManager.default.temporaryDirectory.appendingPathComponent("sing-show-\(UUID().uuidString)"))
@@ -22,7 +22,7 @@ func makeShowHost(songs count: Int = 6, stems: Bool = true) async throws -> Host
     let f = AVAudioFormat(standardFormatWithSampleRate: rate, channels: 2)!
     for i in 0..<count {
         let file = try AVAudioFile(forWriting: dir.appendingPathComponent("Chanson \(i).wav"), settings: [AVFormatIDKey: kAudioFormatLinearPCM, AVSampleRateKey: rate, AVNumberOfChannelsKey: 2, AVLinearPCMBitDepthKey: 16])
-        let b = AVAudioPCMBuffer(pcmFormat: f, frameCapacity: AVAudioFrameCount(rate) * 100)!
+        let b = AVAudioPCMBuffer(pcmFormat: f, frameCapacity: AVAudioFrameCount(rate) * 130)!
         b.frameLength = b.frameCapacity
         for c in 0..<2 { for k in 0..<Int(b.frameLength) { b.floatChannelData![c][k] = k % (500 + i) == 0 ? 0.0004 : 0 } }
         try file.write(from: b)
@@ -37,7 +37,7 @@ func makeShowHost(songs count: Int = 6, stems: Bool = true) async throws -> Host
             try JSONEncoder().encode(GameStemInfo(start: 20)).write(to: paths.gameStemInfo(r.audioHash))
         }
         var t = 8.0
-        let lines = (0..<20).map { k -> LyricLine in
+        let lines = (0..<28).map { k -> LyricLine in
             let words = ["mot\(k)", "lumière\(song.id)", "pendant", "quelque\(k)", "temps"]
             defer { t += k == 9 ? 10 : 4 }
             return LyricLine(id: k, start: t, end: t + 3, segments: WordTimingEstimator.segments(words: words, start: t, end: t + 3))
@@ -81,7 +81,7 @@ struct ShowHostTests {
     }
 
     /// Walks through the song by hand; `sing` says which players are heard in tune.
-    func walk(_ h: HostController, to end: Double = 100, sing: (String) -> Bool, each: (Double) -> Void = { _ in }) {
+    func walk(_ h: HostController, to end: Double = 130, sing: (String) -> Bool, each: (Double) -> Void = { _ in }) {
         h.showSinging = true
         h.showRelayStep(at: -.infinity)
         var t = 0.0
@@ -182,7 +182,7 @@ struct ShowHostTests {
         #expect(h.showPrepareBattle())
         #expect(h.show?.state.battle?.silent == ["p2", "p3"], "two players cannot share a mic and sing together")
         #expect(h.micGate == ["phone-pad0", "phone-pad1"])
-        for t in stride(from: 0.0, to: 100, by: 0.033) {
+        for t in stride(from: 0.0, to: 130, by: 0.033) {
             h.liveBattle?.meters["p0"]?.add(time: t, sung: 60, track: h.pitchTrack, lyrics: h.lyrics, tolerance: 1)
             h.liveBattle?.meters["p1"]?.add(time: t, sung: 65, track: h.pitchTrack, lyrics: h.lyrics, tolerance: 1)
         }
@@ -360,5 +360,25 @@ struct ShowLiveTests {
         #expect(h.show?.evening?.over == true && h.micGate == nil && h.nowPlaying.state == .idle && h.queue.entries.isEmpty)
         #expect(h.lastError == nil)
         h.setMode(.karaoke)
+    }
+
+    @Test(.timeLimit(.minutes(1))) func theQuizTakesASegmentAndGivesTheRoomBack() async throws {
+        let h = try await makeShowHost(songs: 6)
+        h.settings.show.resultSeconds = 2
+        h.connectedPads = [pad(0), pad(1)]
+        let mine = QuizEngine(setup: QuizSetup(format: .match, players: [QuizPlayer(id: "a", name: "A", colorHex: "#FFB547"), QuizPlayer(id: "b", name: "B", colorHex: "#7BE07B")]), settings: h.settings.quiz)
+        h.quizSuspended = mine
+        try await h.showStart(ShowSetup(kind: .evening, players: [player(0), player(1)], teams: Array(ShowTeam.presets.prefix(2)), seed: 4), pad: nil)
+        #expect(await eventually(5) { h.show?.state.phase == .scoreboard && h.show?.evening != nil })
+        let first = h.show!.evening!.segments[0].id
+        h.showEdit(.init(action: "replace", segmentID: first, kind: .ensemble))
+        #expect(await eventually(10) { h.mode == .quiz && h.quiz != nil })
+        #expect(h.liveStateSnapshot.mode == .quiz && h.liveStateSnapshot.show?.kind == .evening && h.quiz?.format == .ensemble)
+        try await Task.sleep(for: .milliseconds(500))
+        h.setMode(.show)
+        #expect(await eventually(12) { h.mode == .show && h.show?.evening?.index == 1 })
+        #expect(h.quiz == nil && h.quizSuspended?.state.gameID == mine.state.gameID, "a quiz set aside before the evening is still there")
+        h.setMode(.karaoke)
+        #expect(h.show == nil && h.showSuspended?.evening?.index == 1)
     }
 }

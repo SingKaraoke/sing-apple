@@ -6600,7 +6600,17 @@
     "👏 %lld": {},
     "🥇": {},
     "🥈": {},
-    "🥉": {}
+    "🥉": {},
+    "Live battle: everyone sings together, each on their own mic": {
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Battle en direct : tout le monde chante ensemble, chacun à son micro"
+          }
+        }
+      }
+    }
   },
   "version": "1.0"
 }
