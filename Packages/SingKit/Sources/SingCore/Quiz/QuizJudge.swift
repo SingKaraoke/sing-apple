@@ -8,16 +8,19 @@ public enum QuizJudge {
     public static func judge(expected: [String], answered: [String], strictness: QuizStrictness, language: String?) -> [Bool] {
         let lang = Substring((language ?? "en").prefix(2).lowercased())
         // Scripts other than Latin are compared through their Latin reading, so kanji, kana and romaji meet.
-        let exp = expected.map { compact(expand(normalize(latin($0, language: lang)), language: lang)) }
-        let ans = answered.flatMap { tokens($0, language: language) }.map { latin($0, language: lang) }
-            .flatMap { normalize($0).split(separator: " ").map(String.init) }
-            .flatMap { expand($0, language: lang).split(separator: " ").map(String.init) }
-            .filter { !$0.isEmpty }
+        // Written in steps: as one chain, older compilers give up on it.
+        let exp: [String] = expected.map { (w: String) -> String in compact(expand(normalize(latin(w, language: lang)), language: lang)) }
+        var ans: [String] = []
+        for token in answered.flatMap({ (w: String) -> [String] in tokens(w, language: language) }) {
+            for part in normalize(latin(token, language: lang)).split(separator: " ") {
+                ans += expand(String(part), language: lang).split(separator: " ").map(String.init)
+            }
+        }
         let n = exp.count, m = ans.count
         guard n > 0 else { return [] }
         // best[i][j]: most expected words matched using exp[i...] and ans[j...]; step remembers the choice.
-        var best = Array(repeating: Array(repeating: 0, count: m + 1), count: n + 1)
-        var step = Array(repeating: Array(repeating: (0, 0), count: m + 1), count: n + 1)
+        var best: [[Int]] = Array(repeating: Array(repeating: 0, count: m + 1), count: n + 1)
+        var step: [[(Int, Int)]] = Array(repeating: Array(repeating: (0, 0), count: m + 1), count: n + 1)
         for i in stride(from: n, through: 0, by: -1) {
             for j in stride(from: m, through: 0, by: -1) {
                 guard i < n else { continue }
@@ -25,11 +28,11 @@ public enum QuizJudge {
                 if j < m, best[i][j + 1] > b { b = best[i][j + 1]; s = (0, 1) }
                 for ki in 1...3 where i + ki <= n {
                     for kj in 1...3 where j + kj <= m {
-                        let e = exp[i..<(i + ki)].joined(), a = ans[j..<(j + kj)].joined()
+                        let e: String = exp[i..<(i + ki)].joined(), a = ans[j..<(j + kj)].joined()
                         // Several expected words heard as one sound only when spelled the same: their phonetic key
                         // drops short vowel words ("all I" sounds like "all"), which would forgive a missing word.
                         guard !e.isEmpty, ki == 1 ? same(e, a, strictness: strictness, language: lang) : e == a else { continue }
-                        let v = ki + best[i + ki][j + kj]
+                        let v: Int = ki + best[i + ki][j + kj]
                         if v > b { b = v; s = (ki, -kj) }
                     }
                 }
