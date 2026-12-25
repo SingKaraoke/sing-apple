@@ -24,7 +24,8 @@ extension HostController {
         var out: [VoiceSource] = []
         for d in mic.phones.devices {
             let singer = d.singerID.flatMap { id in entrySingers.first { $0.id == id } ?? singers.first { $0.id == id } }
-            out.append(VoiceSource(id: "phone-\(d.padID)", name: singer?.name ?? d.name, singer: singer, voice: d.voice,
+            let voice = d.voice ?? entrySingers.firstIndex { $0.id == d.singerID }.flatMap { part(of: $0, nowPlaying.entry) }
+            out.append(VoiceSource(id: "phone-\(d.padID)", name: singer?.name ?? d.name, singer: singer, voice: voice,
                                    midi: streaming.contains(d.padID) ? d.pitch.midi : nil))
         }
         guard settings.playback.micEnabled, mic.isRunning, mic.usesMacMic else { return out }
@@ -34,10 +35,10 @@ extension HostController {
             for (i, s) in left where i < 4 {
                 let ch = settings.playback.micSlots.indices.contains(i) ? settings.playback.micSlots[i] : i
                 guard ch < mic.channelCount else { continue }
-                out.append(VoiceSource(id: "input-\(ch)", name: s.name, singer: s, midi: mic.channelPitch[ch].midi))
+                out.append(VoiceSource(id: "input-\(ch)", name: s.name, singer: s, voice: part(of: i, nowPlaying.entry), midi: mic.channelPitch[ch].midi))
             }
-        } else if !out.isEmpty, let s = left.first?.element {
-            out.append(VoiceSource(id: "input-0", name: s.name, singer: s, midi: mic.livePitch.midi))
+        } else if !out.isEmpty, let (i, s) = left.first.map({ ($0.offset, $0.element) }) {
+            out.append(VoiceSource(id: "input-0", name: s.name, singer: s, voice: part(of: i, nowPlaying.entry), midi: mic.livePitch.midi))
         }
         return out
     }
@@ -46,7 +47,7 @@ extension HostController {
     func voiceColors(_ sources: [VoiceSource]) -> [String] {
         let parts = lyrics.map(\.voices) ?? []
         let wanted: [String?] = sources.map { s in
-            if settings.tv.showSingerNames, parts.count >= 2, let v = s.voice, let i = parts.firstIndex(of: v) {
+            if settings.tv.showSingerNames || nowPlaying.entry?.battle == true, parts.count >= 2, let v = s.voice, let i = parts.firstIndex(of: v) {
                 return VoicePalette.hex[i % VoicePalette.hex.count]
             }
             return s.singer?.colorHex

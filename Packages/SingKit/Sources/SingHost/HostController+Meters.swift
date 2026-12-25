@@ -131,7 +131,9 @@ extension HostController {
         var out: [RankedName] = []
         for (i, s) in entry.singers.prefix(4).enumerated() {
             let ch = settings.playback.micSlots.indices.contains(i) ? settings.playback.micSlots[i] : i
-            guard ch < mic.channelCount, let r = channelKeepers[ch].result(track: pitchTrack, upTo: playback.duration, tolerance: scoreTolerance) else { continue }
+            let ranges = part(of: i, entry).flatMap(voiceRanges)
+            let during: ((Double) -> Bool)? = ranges.map { rs in { t in rs.contains { t >= $0.0 - 0.2 && t <= $0.1 + 0.2 } } }
+            guard ch < mic.channelCount, let r = channelKeepers[ch].result(track: pitchTrack, upTo: playback.duration, tolerance: scoreTolerance, during: during) else { continue }
             out.append(RankedName(name: s.name, count: r.total, colorHex: s.colorHex))
         }
         return out.count >= 2 ? out : nil

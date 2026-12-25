@@ -185,9 +185,12 @@ struct SingingStage: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             topBar
+            if battle, let lyrics = model.lyrics, lyrics.voices.count >= 2 {
+                BattleTurns(lyrics: lyrics, singers: model.nowPlaying.entry?.singers ?? [], clock: time, scale: scale).padding(.top, 14 * scale)
+            }
             Spacer(minLength: 0)
             if let lyrics = model.lyrics, lyrics.kind != .plain {
-                LyricsColumn(lyrics: lyrics, clock: time, settings: model.settings, singers: model.nowPlaying.entry?.singers ?? [], scale: scale)
+                LyricsColumn(lyrics: lyrics, clock: time, settings: stageSettings, singers: model.nowPlaying.entry?.singers ?? [], scale: scale)
             } else if let lyrics = model.lyrics {
                 TimelineView(.periodic(from: .now, by: 0.5)) { _ in
                     PlainLyrics(lyrics: lyrics, progress: model.duration > 0 ? time() / model.duration : 0, scale: scale)
@@ -221,6 +224,15 @@ struct SingingStage: View {
                     .transition(.scale.combined(with: .opacity))
             }
         }
+    }
+
+    private var battle: Bool { model.nowPlaying.entry?.battle == true }
+
+    /// A battle cannot be followed without its colors, whatever the setting for duets.
+    private var stageSettings: TVDisplaySettings {
+        var s = model.settings
+        if battle { s.showSingerNames = true }
+        return s
     }
 
     @ViewBuilder private func pitchGuide(_ track: PitchTrack) -> some View {
@@ -280,6 +292,43 @@ struct SingingStage: View {
 
 extension String {
     var nilIfEmpty: String? { isEmpty ? nil : self }
+}
+
+/// Battle: who sings now, each name in the color of their lines.
+struct BattleTurns: View {
+    var lyrics: Lyrics
+    var singers: [Singer]
+    var clock: () -> TimeInterval
+    var scale: CGFloat
+
+    var body: some View {
+        TimelineView(.periodic(from: .now, by: 0.1)) { _ in
+            let now = current
+            HStack(spacing: 14 * scale) {
+                ForEach(Array(lyrics.voices.enumerated()), id: \.element) { i, v in
+                    let on = v == now
+                    let color = Color(hex: VoicePalette.hex[i % VoicePalette.hex.count])
+                    HStack(spacing: 10 * scale) {
+                        Image(systemName: "music.mic").opacity(on ? 1 : 0)
+                        if singers.indices.contains(i), let e = singers[i].emoji { Text(e) }
+                        Text(lyrics.agents.first { $0.id == v }?.name ?? "").fontWeight(.heavy)
+                    }
+                    .font(.system(size: 26 * scale))
+                    .foregroundStyle(on ? .black : color)
+                    .padding(.horizontal, 20 * scale).padding(.vertical, 9 * scale)
+                    .background(on ? color : color.opacity(0.16), in: .capsule)
+                    .scaleEffect(on ? 1.06 : 1)
+                }
+            }
+            .animation(.spring(response: 0.3, dampingFraction: 0.7), value: now)
+        }
+    }
+
+    /// The line being sung, or the next one as soon as it is over, so its singer gets ready.
+    private var current: String? {
+        let t = clock()
+        return (lyrics.lines.first { $0.agent != nil && $0.end > t } ?? lyrics.lines.last)?.agent
+    }
 }
 
 struct ProgressLine: View {

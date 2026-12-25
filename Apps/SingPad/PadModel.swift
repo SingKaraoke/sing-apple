@@ -25,6 +25,7 @@ final class PadModel {
     var state = LiveState()
     var lyrics: Lyrics?
     var lyricsSongID: SongID?
+    @ObservationIgnored private var lyricsKey: String?
     var toast: String?
     var currentSingerID: SingerID? {
         didSet {
@@ -152,6 +153,7 @@ final class PadModel {
         didSet {
             UserDefaults.standard.set(translationLanguage, forKey: "translationLanguage")
             lyricsSongID = nil
+            lyricsKey = nil
             refreshLyricsIfNeeded()
         }
     }
@@ -326,10 +328,13 @@ final class PadModel {
     }
 
     func refreshLyricsIfNeeded() {
+        // Per performance, not per song: a battle shares the lines out, and the lyric offset moves them.
         let id = state.nowPlaying.entry?.song.id
-        guard id != lyricsSongID else { return }
+        let key = state.nowPlaying.entry.map { "\($0.id)|\(state.nowPlaying.lyricOffsetMs)" }
+        guard key != lyricsKey else { return }
+        if id != lyricsSongID { lyrics = nil }
+        lyricsKey = key
         lyricsSongID = id
-        lyrics = nil
         guard let id, let client else { return }
         let lang = translationLanguage
         Task { lyrics = try? await client.lyrics(id, translateTo: lang) }

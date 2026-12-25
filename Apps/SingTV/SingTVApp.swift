@@ -41,7 +41,7 @@ final class TVModel {
     var offset: Double = UserDefaults.standard.double(forKey: "offset") { didSet { UserDefaults.standard.set(offset, forKey: "offset") } }
     @ObservationIgnored private var connection: LiveConnection?
     @ObservationIgnored private var browser: ServerBrowser?
-    @ObservationIgnored private var loadedFor: SongID?
+    @ObservationIgnored private var loadedKey: String?
     @ObservationIgnored private var quizArtFor: SongID?
 
     init() {
@@ -113,8 +113,9 @@ final class TVModel {
 
     private func refreshSong() {
         let id = state.nowPlaying.entry?.song.id
-        guard id != loadedFor else { return }
-        loadedFor = id
+        let key = state.nowPlaying.entry.map { "\($0.id)|\(state.nowPlaying.lyricOffsetMs)" }
+        guard key != loadedKey else { return }
+        loadedKey = key
         live.reset()
         lyrics = nil
         pitch = nil
