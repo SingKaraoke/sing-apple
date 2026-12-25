@@ -99,6 +99,7 @@ struct SongSheet: View {
     @Environment(\.dismiss) private var dismiss
     @State private var chosen = Set<SingerID>()
     @State private var battle = false
+    @State private var together = false
     @State private var smartKey: SmartKey?
 
     var body: some View {
@@ -145,13 +146,16 @@ struct SongSheet: View {
                     }
                     if chosen.count >= 2 {
                         Toggle(isOn: $battle) { Label("Battle: take turns line by line, best score wins", systemImage: "flag.2.crossed") }
+                            .onChange(of: battle) { if battle { together = false } }
+                        Toggle(isOn: $together) { Label("Live battle: everyone sings together, each on their own mic", systemImage: "chart.bar.fill") }
+                            .onChange(of: together) { if together { battle = false } }
                             .padding(14)
                             .glassEffect(.regular, in: RoundedRectangle(cornerRadius: 18))
                     }
                     GlassEffectContainer {
                         VStack(spacing: 12) {
                             Button {
-                                model.enqueue(song, singers: Array(chosen), playNext: false, battle: battle)
+                                model.enqueue(song, singers: Array(chosen), playNext: false, battle: battle, liveBattle: together)
                                 dismiss()
                             } label: {
                                 Label("Add to queue", systemImage: "text.badge.plus").frame(maxWidth: .infinity)
@@ -424,6 +428,7 @@ struct PadSettingsView: View {
                 PartySettingsSections(settings: all)
                 QuizSettingsSections(quiz: Binding(get: { model.state.settings.quiz }, set: { v in model.updateSettings { $0.quiz = v } }),
                                      system: Binding(get: { model.state.settings.system }, set: { v in model.updateSettings { $0.system = v } }))
+                ShowSettingsSections(show: Binding(get: { model.state.settings.show }, set: { v in model.updateSettings { $0.show = v } }))
             } else {
                 Section {
                     Text("Only host pads can change the TV display and party settings.").foregroundStyle(.secondary)

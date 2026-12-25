@@ -440,11 +440,12 @@ struct ModePickerOverlay: View {
                     Button { host.setMode(m) } label: {
                         VStack(spacing: 14) {
                             Image(systemName: m.symbol).font(.system(size: 54))
-                            Text(m.title).font(.system(size: 34, weight: .black, design: .rounded))
-                            Text(m == .karaoke ? say("Toute la bibliothèque, paroles synchronisées") : say("Chantez la suite : le quiz des paroles"))
+                            Text(m.title).font(.system(size: 30, weight: .black, design: .rounded))
+                            Text(m == .karaoke ? say("Toute la bibliothèque, paroles synchronisées") : m == .quiz ? say("Chantez la suite : le quiz des paroles") : say("Relais, battle, blind test : la soirée en équipes"))
+                                .multilineTextAlignment(.center)
                                 .font(.callout).foregroundStyle(.secondary)
                         }
-                        .frame(width: 300, height: 240)
+                        .frame(width: 270, height: 240)
                     }
                     .buttonStyle(.plain)
                     .glassEffect(.regular.interactive(), in: RoundedRectangle(cornerRadius: 32))

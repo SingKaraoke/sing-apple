@@ -66,6 +66,7 @@ struct ModePickerScreen: View {
                 HStack(spacing: 28) {
                     card(.karaoke, subtitle: say("Toute la bibliothèque, paroles synchronisées"))
                     card(.quiz, subtitle: say("Chantez la suite : le quiz des paroles"))
+                    card(.show, subtitle: say("Relais, battle, blind test : la soirée en équipes"))
                 }
                 Text(model.canControlLive ? say("Le premier choix s'applique à tous les écrans.") : say("L'hôte choisit le mode."))
                     .font(.callout).opacity(0.7)
@@ -81,7 +82,7 @@ struct ModePickerScreen: View {
                 Image(systemName: m.symbol).font(.system(size: 64, weight: .semibold))
                     .foregroundStyle(m == .quiz ? QuizLook.gold : .white)
                 if m == .quiz { QuizWordmark(size: 44) } else {
-                    Text(m.title).font(.system(size: 44, weight: .black, design: .rounded))
+                    Text(m.title).font(.system(size: 40, weight: .black, design: .rounded)).lineLimit(1).minimumScaleFactor(0.6)
                 }
                 Text(subtitle).font(.callout).opacity(0.75).multilineTextAlignment(.center)
             }

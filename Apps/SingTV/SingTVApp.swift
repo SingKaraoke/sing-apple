@@ -36,6 +36,7 @@ final class TVModel {
     var connected = false
     /// The live pitch lines, one per singer while several mics sing, rebuilt from the Mac's frames.
     @ObservationIgnored var live = LivePitchBuffer()
+    @ObservationIgnored var scores: ShowScores?
     var error: String?
     /// Delay to line the words up with the sound when the Mac plays through AirPlay to this TV.
     var offset: Double = UserDefaults.standard.double(forKey: "offset") { didSet { UserDefaults.standard.set(offset, forKey: "offset") } }
@@ -97,11 +98,14 @@ final class TVModel {
         switch m {
         case .state(let s):
             withAnimation(.smooth) { state = s }
+            if s.show?.phase != .singing, s.liveBattle == nil { scores = nil }
             refreshSong()
             refreshQuizArtwork()
         case .position(let p):
             state.nowPlaying.positionMs = p.positionMs
             state.nowPlaying.positionAt = p.at
+        case .showScores(let s):
+            scores = s
         case .livePitch(let f):
             live.apply(f)
         case .error(let e) where e.code == "unauthorized":
@@ -129,11 +133,12 @@ final class TVModel {
     }
 
     private func refreshQuizArtwork() {
-        let id = state.quiz?.song?.id
+        let song = state.quiz?.song ?? state.show?.blind?.song
+        let id = song?.id
         guard id != quizArtFor else { return }
         quizArtFor = id
         quizArtwork = nil
-        guard let id, state.quiz?.song?.hasArtwork == true, let client else { return }
+        guard let id, song?.hasArtwork == true, let client else { return }
         Task {
             if let d = try? await client.artwork(id), let ui = UIImage(data: d) { quizArtwork = Image(uiImage: ui) }
         }
@@ -164,7 +169,11 @@ final class TVModel {
         m.quiz = state.quiz
         m.quizSettings = state.settings.quiz
         m.quizResumable = state.quizResumable == true
-        if m.mode == .quiz { m.artwork = quizArtwork }
+        m.show = state.show
+        m.showSettings = state.settings.show
+        m.showResumable = state.showResumable == true
+        m.showScores = { [weak self] in self?.scores ?? self?.state.liveBattle }
+        if m.mode == .quiz || (m.mode == .show && state.show?.song == nil) { m.artwork = quizArtwork }
         return m
     }
 }

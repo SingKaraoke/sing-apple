@@ -35,8 +35,9 @@ struct SingMacApp: App {
                 Divider()
                 Button(app.tv.isVisible ? "Hide TV Window" : "Show TV Window") { app.toggleTV() }.keyboardShortcut("t", modifiers: [.command, .shift])
                 Divider()
-                Button(app.host?.mode == .quiz ? "Switch to karaoke" : "Switch to La Suite !") {
-                    app.host?.setMode(app.host?.mode == .quiz ? .karaoke : .quiz)
+                let next: AppMode = switch app.host?.mode { case .karaoke, nil: .quiz; case .quiz: .show; case .show: .karaoke }
+                Button(next == .karaoke ? "Switch to karaoke" : next == .quiz ? "Switch to La Suite !" : "Switch to Le Grand Show") {
+                    app.host?.setMode(next)
                 }
                 .keyboardShortcut("m", modifiers: [.command, .shift])
             }

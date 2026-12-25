@@ -231,10 +231,13 @@ struct Teleprompter: View {
         m.clockOffset = model.clockOffset
         m.leaderboard = s.leaderboard ?? []
         m.meters = { [model] in model.meters }
-        m.mode = s.effectiveMode == .quiz ? .quiz : .karaoke
+        m.mode = s.effectiveMode ?? .karaoke
         m.quiz = s.quiz
         m.quizSettings = s.settings.quiz
         m.quizResumable = s.quizResumable == true
+        m.show = s.show
+        m.showSettings = s.settings.show
+        m.showScores = { [model] in model.showScores ?? model.state.liveBattle }
         return TVStageView(model: m) { model.position }
             .overlay(alignment: .topTrailing) {
                 Button { dismiss() } label: { Image(systemName: "xmark").font(.title2.bold()).padding(14) }.accessibilityLabel("Close")

@@ -84,10 +84,12 @@ public struct QuizBackdrop: View {
 public struct FlowRow: Layout {
     var spacing: CGFloat
     var lineSpacing: CGFloat
+    var leading: Bool
 
-    public init(spacing: CGFloat, lineSpacing: CGFloat) {
+    public init(spacing: CGFloat, lineSpacing: CGFloat, leading: Bool = false) {
         self.spacing = spacing
         self.lineSpacing = lineSpacing
+        self.leading = leading
     }
 
     private func rows(_ subviews: Subviews, width: CGFloat) -> [[(Int, CGSize)]] {
@@ -118,7 +120,7 @@ public struct FlowRow: Layout {
         for row in rows(subviews, width: max(bounds.width, proposal.width ?? 0)) {
             let rowWidth = row.map(\.1.width).reduce(0, +) + spacing * CGFloat(max(0, row.count - 1))
             let rowHeight = row.map(\.1.height).max() ?? 0
-            var x = bounds.midX - rowWidth / 2
+            var x = leading ? bounds.minX : bounds.midX - rowWidth / 2
             for (i, s) in row {
                 subviews[i].place(at: CGPoint(x: x, y: y + (rowHeight - s.height) / 2), proposal: ProposedViewSize(s))
                 x += s.width + spacing
@@ -140,9 +142,10 @@ struct ModePickerStage: View {
         VStack(spacing: 60 * scale) {
             Text(say("Ce soir, on joue à quoi ?"))
                 .font(.system(size: 54 * scale, weight: .bold, design: .rounded))
-            HStack(spacing: 60 * scale) {
+            HStack(spacing: 40 * scale) {
                 panel(symbol: "music.mic", title: Text(say("Karaoké")), subtitle: say("Toute la bibliothèque, paroles synchronisées"), tint: theme.accent)
                 panel(symbol: "text.word.spacing", title: Text("La Suite \(Text("!").foregroundStyle(QuizLook.gold))"), subtitle: say("Chantez la suite : le quiz des paroles"), tint: QuizLook.gold)
+                panel(symbol: "theatermasks.fill", title: Text(say("Le Grand Show")), subtitle: say("Relais, battle, blind test : la soirée en équipes"), tint: ShowLook.green)
             }
             HStack(spacing: 30 * scale) {
                 if model.settings.showJoinQR {
@@ -170,10 +173,10 @@ struct ModePickerStage: View {
                 .font(.system(size: 110 * scale, weight: .semibold))
                 .foregroundStyle(tint)
                 .shadow(color: tint.opacity(0.6), radius: 30 * scale)
-            title.font(.system(size: 76 * scale, weight: .black, design: .rounded))
+            title.font(.system(size: 64 * scale, weight: .black, design: .rounded)).lineLimit(1).minimumScaleFactor(0.6).padding(.horizontal, 24 * scale)
             Text(subtitle).font(.system(size: 28 * scale, weight: .medium)).opacity(0.75).multilineTextAlignment(.center)
         }
-        .frame(width: 640 * scale, height: 480 * scale)
+        .frame(width: 510 * scale, height: 480 * scale)
         .glassEffect(.regular.tint(tint.opacity(0.12)), in: RoundedRectangle(cornerRadius: 56 * scale))
     }
 }

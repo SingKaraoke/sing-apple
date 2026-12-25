@@ -6,7 +6,7 @@ import SwiftUI
 import UniformTypeIdentifiers
 
 enum SettingsCategory: String, CaseIterable {
-    case tv, sound, party, quiz, lyrics, library, access, upkeep
+    case tv, sound, party, quiz, show, lyrics, library, access, upkeep
 
     var title: LocalizedStringKey {
         switch self {
@@ -14,6 +14,7 @@ enum SettingsCategory: String, CaseIterable {
         case .sound: "Sound and mics"
         case .party: "Party"
         case .quiz: "La Suite !"
+        case .show: "Le Grand Show"
         case .lyrics: "Lyrics"
         case .library: "Library and songs"
         case .access: "Access and privacy"
@@ -27,6 +28,7 @@ enum SettingsCategory: String, CaseIterable {
         case .sound: "mic"
         case .party: "party.popper"
         case .quiz: "text.word.spacing"
+        case .show: "theatermasks"
         case .lyrics: "text.quote"
         case .library: "square.stack"
         case .access: "lock"
@@ -144,6 +146,8 @@ struct SettingsPane: View {
             PartySettingsSections(settings: $host.settings)
         case .quiz:
             QuizSettingsSections(quiz: $host.settings.quiz, system: $host.settings.system)
+        case .show:
+            ShowSettingsSections(show: $host.settings.show)
         case .lyrics:
             Section("Lyrics sources") {
                 Toggle("Sing lyrics database", isOn: $host.settings.services.singAPIEnabled)

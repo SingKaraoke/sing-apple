@@ -354,6 +354,7 @@ struct QueueSheet: View {
     @State private var newName = ""
     @State private var error: String?
     @State private var battle = false
+    @State private var together = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 18) {
@@ -385,6 +386,9 @@ struct QueueSheet: View {
             }
             if chosen.count >= 2 {
                 Toggle(isOn: $battle) { Label("Battle: take turns line by line, best score wins", systemImage: "flag.2.crossed") }
+                    .onChange(of: battle) { if battle { together = false } }
+                Toggle(isOn: $together) { Label("Live battle: everyone sings together, each on their own mic", systemImage: "chart.bar.fill") }
+                    .onChange(of: together) { if together { battle = false } }
             }
             if let i = host.queue.entries.firstIndex(where: { $0.song.id == song.id }) {
                 Label("Already in the queue, number \(i + 1). You can still add it again.", systemImage: "exclamationmark.circle").foregroundStyle(.orange).font(.callout)
@@ -412,7 +416,7 @@ struct QueueSheet: View {
     private func queue(next: Bool) {
         Task {
             do {
-                try await host.enqueue(songID: song.id, singerIDs: Array(chosen), playNext: next, by: nil, battle: battle && chosen.count >= 2)
+                try await host.enqueue(songID: song.id, singerIDs: Array(chosen), playNext: next, by: nil, battle: battle && chosen.count >= 2, liveBattle: together && chosen.count >= 2)
                 dismiss()
             } catch {
                 self.error = error.localizedDescription

@@ -66,6 +66,10 @@ final class PadModel {
     var phoneMicOn = false
     /// The quiz turned the mic on by itself, so it turns it off when the quiz is over.
     @ObservationIgnored var quizTurnedMicOn = false
+    /// The game this device turned its mic on for, so someone who turns it off is left in peace.
+    @ObservationIgnored var showMicFor: String?
+    /// The live ranking of a battle, read by the screens at their own pace.
+    @ObservationIgnored var showScores: ShowScores?
     /// This device's color on the TV pitch guide while several mics sing.
     var phoneMicColor: String? {
         guard phoneMicOn, let id = saved?.padID else { return nil }
@@ -297,7 +301,9 @@ final class PadModel {
             updateTurnActivity()
             refreshLyricsIfNeeded()
             restorePhoneMic()
-            if quizTurnedMicOn, s.effectiveMode != .quiz {
+            if let show = s.show { followShow(show) }
+            if s.show?.phase != .singing { showScores = nil }
+            if quizTurnedMicOn, s.effectiveMode != .quiz, s.effectiveMode != .show {
                 quizTurnedMicOn = false
                 if phoneMicOn { togglePhoneMic() }
             }
@@ -317,6 +323,8 @@ final class PadModel {
             meters = m.levels
         case .livePitch:
             break
+        case .showScores(let s):
+            showScores = s
         case .quizTranscript(let t):
             quizTranscripts[t.playerID] = t
         case .error(let e):
@@ -337,8 +345,8 @@ final class PadModel {
 
     // MARK: Actions
 
-    func enqueue(_ song: SongSummary, singers: [SingerID], playNext: Bool, battle: Bool = false) {
-        send(.enqueue(.init(songID: song.id, singerIDs: singers, playNext: playNext, battle: battle && singers.count >= 2 ? true : nil)))
+    func enqueue(_ song: SongSummary, singers: [SingerID], playNext: Bool, battle: Bool = false, liveBattle: Bool = false) {
+        send(.enqueue(.init(songID: song.id, singerIDs: singers, playNext: playNext, battle: battle && singers.count >= 2 ? true : nil, liveBattle: liveBattle && singers.count >= 2 ? true : nil)))
         toast = playNext ? "\(song.title) plays next" : "\(song.title) added to the queue"
     }
 
@@ -378,10 +386,16 @@ final class PadModel {
     func afterConnect() {
         guard let client else { return }
         Task {
-            let t0 = Date.now
-            if let info = try? await client.info(), let server = info.time {
-                let t1 = Date.now
-                clockOffset = server.timeIntervalSince(t0.addingTimeInterval(t1.timeIntervalSince(t0) / 2))
+            // The quickest of a few round trips gives the closest clock: buzzers are judged by it.
+            var best = TimeInterval.infinity, latest: ServerInfo?
+            for _ in 0..<5 {
+                let t0 = Date.now
+                guard let i = try? await client.info(), let server = i.time else { continue }
+                let trip = Date.now.timeIntervalSince(t0)
+                latest = i
+                if trip < best { best = trip; clockOffset = server.timeIntervalSince(t0.addingTimeInterval(trip / 2)) }
+            }
+            if let info = latest {
                 let mine = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "0"
                 if info.appVersion.compare(mine, options: .numeric) == .orderedDescending {
                     updateAvailable = "The Mac runs Sing! \(info.appVersion). Update this app to get the newest features."

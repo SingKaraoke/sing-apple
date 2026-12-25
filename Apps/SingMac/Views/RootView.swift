@@ -5,7 +5,7 @@ import SwiftUI
 import Translation
 
 enum Pane: String, CaseIterable, Identifiable {
-    case nowPlaying, queue, library, quiz, singers, stats, pads, downloads, settings, storage
+    case nowPlaying, queue, library, quiz, show, singers, stats, pads, downloads, settings, storage
     var id: String { rawValue }
 
     var title: LocalizedStringKey {
@@ -15,6 +15,7 @@ enum Pane: String, CaseIterable, Identifiable {
         case .downloads: "Downloads"
         case .library: "Library"
         case .quiz: "La Suite !"
+        case .show: "Le Grand Show"
         case .singers: "Singers"
         case .stats: "Stats"
         case .pads: "Devices"
@@ -30,6 +31,7 @@ enum Pane: String, CaseIterable, Identifiable {
         case .downloads: "arrow.down.circle"
         case .library: "square.stack"
         case .quiz: "text.word.spacing"
+        case .show: "theatermasks"
         case .singers: "person.2"
         case .stats: "chart.bar"
         case .pads: "ipad.and.iphone"
@@ -48,7 +50,7 @@ struct RootView: View {
             NavigationSplitView {
                 List(selection: $app.pane) {
                     Section("Tonight's show") {
-                        ForEach([Pane.nowPlaying, .queue, .quiz]) { SidebarRow(pane: $0, host: host) }
+                        ForEach([Pane.nowPlaying, .queue, .quiz, .show]) { SidebarRow(pane: $0, host: host) }
                     }
                     Section("Music") {
                         ForEach([Pane.library, .downloads]) { SidebarRow(pane: $0, host: host) }
@@ -65,7 +67,7 @@ struct RootView: View {
             } detail: {
                 PaneContent(pane: app.pane ?? .nowPlaying, host: host)
                     .safeAreaInset(edge: .bottom, spacing: 0) {
-                        if host.mode != .quiz { PlayerBar(host: host).padding(.horizontal, 16).padding(.bottom, 14).padding(.top, 6) }
+                        if host.mode != .quiz, host.mode != .show { PlayerBar(host: host).padding(.horizontal, 16).padding(.bottom, 14).padding(.top, 6) }
                     }
                     .toolbar {
                         ToolbarItem(placement: .principal) { ModeToolbarPicker(host: host) }
@@ -78,7 +80,7 @@ struct RootView: View {
             }
             .animation(.easeInOut(duration: 0.4), value: host.mode)
             .onChange(of: host.mode) { _, m in
-                if m == .quiz { app.pane = .quiz } else if app.pane == .quiz { app.pane = .nowPlaying }
+                if m == .quiz { app.pane = .quiz } else if m == .show { app.pane = .show } else if app.pane == .quiz || app.pane == .show { app.pane = .nowPlaying }
             }
             .translationTask(host.pendingTranslationDownload.map { TranslationSession.Configuration(source: .init(identifier: $0.source), target: .init(identifier: $0.target)) }) { session in
                 nonisolated(unsafe) let s = session
@@ -106,6 +108,7 @@ private struct PaneContent: View {
         case .downloads: DownloadsPane(host: host) { app.pane = .settings }
         case .library: LibraryPane(host: host)
         case .quiz: QuizPane(host: host)
+        case .show: ShowPane(host: host)
         case .singers: SingersPane(host: host)
         case .stats: StatsPane(host: host)
         case .pads: PadsPane(host: host)
@@ -174,7 +177,7 @@ struct ModeToolbarPicker: View {
         .pickerStyle(.segmented)
         .labelStyle(.titleAndIcon)
         .fixedSize()
-        .help("Karaoke or La Suite ! (⌘⇧M)")
+        .help("Karaoke, La Suite ! or Le Grand Show (⌘⇧M)")
     }
 }
 

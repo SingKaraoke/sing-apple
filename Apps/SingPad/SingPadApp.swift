@@ -31,6 +31,7 @@ struct PadRoot: View {
                 switch model.state.effectiveMode {
                 case nil: ModePickerScreen().transition(.blurReplace)
                 case .quiz: QuizRoot().transition(.blurReplace)
+                case .show: ShowRoot().transition(.blurReplace)
                 case .karaoke: MainTabs().transition(.blurReplace)
                 }
             }

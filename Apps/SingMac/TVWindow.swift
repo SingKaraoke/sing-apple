@@ -170,6 +170,11 @@ struct TVRootView: View {
         model.quiz = host.quizStateForScreens
         model.quizSettings = host.settings.quiz
         model.quizResumable = host.quizSuspended != nil
+        model.show = host.showStateForScreens
+        model.showSettings = host.show?.settings ?? host.settings.show
+        model.showResumable = host.showSuspended != nil
+        model.showScores = { [host] in host.battleScores }
+        if host.mode == .show, let s = model.show { model.artwork = (s.song ?? s.blind?.song).flatMap { artwork.image($0.id, host: host) } }
         if host.mode == .quiz { model.artwork = model.quiz?.song.flatMap { artwork.image($0.id, host: host) } }
         return model
     }

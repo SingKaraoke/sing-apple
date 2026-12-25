@@ -35,6 +35,11 @@ public struct TVStageModel {
     public var quiz: QuizState?
     public var quizSettings = QuizSettings()
     public var quizResumable = false
+    public var show: ShowState?
+    public var showSettings = ShowSettings()
+    public var showResumable = false
+    /// The live ranking of a battle, asked for a few times a second; also for a battle queued in the karaoke.
+    public var showScores: () -> ShowScores? = { nil }
 
     public init(nowPlaying: NowPlaying, lyrics: Lyrics?, upNext: QueueEntry?, settings: TVDisplaySettings, artwork: Image?, joinURL: String, guestCode: String, preparingProgress: Double?, countdownEnd: Date?, duration: TimeInterval, queuePreview: [QueueEntry]) {
         self.nowPlaying = nowPlaying
@@ -146,7 +151,15 @@ public struct TVStageView: View {
                 FinishedStage(model: model, scale: scale).transition(.blurFade)
             }
         case .playing, .paused:
-            SingingStage(model: model, time: time, scale: scale).transition(.blurFade)
+            if model.nowPlaying.entry?.liveBattle == true {
+                HStack(spacing: 50 * scale) {
+                    SingingStage(model: model, time: time, scale: scale)
+                    LiveBattleBoard(scores: model.showScores, scale: scale).frame(width: 400 * scale)
+                }
+                .transition(.blurFade)
+            } else {
+                SingingStage(model: model, time: time, scale: scale).transition(.blurFade)
+            }
         }
     }
 }
