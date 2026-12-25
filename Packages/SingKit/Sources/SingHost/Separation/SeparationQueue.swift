@@ -28,6 +28,23 @@ final class SeparationGate: @unchecked Sendable {
         set { lock.withLock { _urgentWaiting = newValue } }
     }
 
+    private var _holdStems = false
+    /// Someone sings or a game is on: a song already ready is never separated again then, whatever the settings.
+    var holdStems: Bool {
+        get { lock.withLock { _holdStems } }
+        set { lock.withLock { _holdStems = newValue } }
+    }
+
+    /// Like `proceed`, for the extra stems of a ready song: they wait for everyone.
+    func proceedStems(done: Double) -> Bool {
+        while true {
+            let (hold, waiting) = lock.withLock { (_holdStems || _holdAll || _holdBackground, _urgentWaiting) }
+            if waiting { return !hold && done > 0.6 }
+            if !hold { return true }
+            Thread.sleep(forTimeInterval: 0.25)
+        }
+    }
+
     /// Asked by the running separation after each chunk: waits while it must, and returns false when it should
     /// step aside for a queued song. A library song that is well under way finishes instead.
     func proceed(done: Double) -> Bool {
@@ -75,6 +92,8 @@ public actor SeparationQueue {
     nonisolated let gate = SeparationGate()
     var urgent: [SongID] = []
     var background: [SongID] = []
+    /// Songs already ready whose drums, bass and other instruments are still to be kept, for the blind test.
+    var stems: [SongID] = []
     var running = false
     var current: SongID?
     var paused = false
@@ -143,8 +162,16 @@ public actor SeparationQueue {
         kick()
     }
 
+    /// Prepares the other stems of songs that are ready, after everything else. Their current files stay in use meanwhile.
+    public func enqueueStems(_ ids: [SongID]) {
+        for id in ids where id != current && !stems.contains(id) { stems.append(id) }
+        kick()
+    }
+
+    public var preparingStems: Bool { !stems.isEmpty }
+
     private func kick() {
-        guard !running, !paused, !urgent.isEmpty || (!background.isEmpty && !holdBackground) else { return }
+        guard !running, !paused, !urgent.isEmpty || (!(background.isEmpty && stems.isEmpty) && !holdBackground) else { return }
         running = true
         Task(priority: .background) { await self.loop() }
     }
@@ -157,6 +184,7 @@ public actor SeparationQueue {
             return id
         }
         if !background.isEmpty, !holdBackground { gate.currentUrgent = false; return background.removeFirst() }
+        if !stems.isEmpty, !holdBackground { gate.currentUrgent = false; return stems[0] }
         return nil
     }
 
@@ -164,11 +192,12 @@ public actor SeparationQueue {
     public func forget(_ id: SongID) {
         urgent.removeAll { $0 == id }
         background.removeAll { $0 == id }
+        stems.removeAll { $0 == id }
         gate.urgentWaiting = !urgent.isEmpty
     }
 
     /// Nothing is being separated or waiting to be.
-    public var isIdle: Bool { !running && urgent.isEmpty && background.isEmpty }
+    public var isIdle: Bool { !running && urgent.isEmpty && background.isEmpty && stems.isEmpty }
 
     private func loop() async {
         while !paused, let id = next() {
@@ -191,8 +220,44 @@ public actor SeparationQueue {
         }
     }
 
+    static func writeGameStems(_ all: [StereoAudio], _ hash: String, _ paths: SingPaths) throws {
+        for (s, url) in zip(all, paths.gameStemFiles(hash)) { try s.writeCompressed(to: url) }
+        #if os(macOS)
+        let e = all.map(Envelope.of)
+        let info = GameStemInfo(start: Envelope.layers(drums: e[0], bass: e[1], other: e[2], vocals: e[3]))
+        try JSONEncoder().encode(info).write(to: paths.gameStemInfo(hash), options: .atomic)
+        #endif
+    }
+
+    /// Separates a ready song once more for its other stems, silently: nobody waits for it and its files stay in place.
+    private func keepStems(_ id: SongID, _ song: SongRecord) async {
+        let done = FileManager.default.fileExists(atPath: paths.gameStemInfo(song.audioHash).path)
+        if !done {
+            do {
+                if separator == nil { separator = try DemucsSeparator(modelURL: modelURL, computeUnits: .cpuAndNeuralEngine) }
+                guard let separator else { return }
+                let work = Work(separator: separator), gate = self.gate, paths = self.paths
+                try await offActor {
+                    guard gate.proceedStems(done: 0) else { throw SeparationError.cancelled }
+                    let audio = try StereoAudio.load(URL(fileURLWithPath: song.filePath))
+                    let all = try work.separator.separateAll(audio) { gate.proceedStems(done: $0) }
+                    guard FileManager.default.fileExists(atPath: paths.vocals(song.audioHash).path) else { return }
+                    try Self.writeGameStems(all, song.audioHash, paths)
+                }
+            } catch SeparationError.cancelled {
+                // A queued song goes first; this one keeps its place.
+                return
+            } catch {}
+        }
+        stems.removeAll { $0 == id }
+    }
+
     private func process(_ id: SongID) async {
         guard let song = try? await library.song(id) else { onProgress?(id, 0, .failed); return }
+        if isReady(song), stems.first == id, song.readiness == .ready {
+            await keepStems(id, song)
+            return
+        }
         if isReady(song) {
             if song.readiness != .ready {
                 onProgress?(id, 0.7, .processing)
@@ -214,11 +279,12 @@ public actor SeparationQueue {
             let paths = self.paths, work = Work(separator: separator)
             try await offActor {
                 let audio = try StereoAudio.load(URL(fileURLWithPath: song.filePath))
-                let vocals = try work.separator.separateVocals(audio) { p in
+                let all = try work.separator.separateAll(audio) { p in
                     guard gate.proceed(done: p) else { return false }
                     if throttle.shouldSend(p) { handler?(id, p * 0.7, .processing) }
                     return true
                 }
+                let vocals = all[3]
                 let instrumental = StereoAudio(
                     left: zip(audio.left, vocals.left).map { $0 - $1 },
                     right: zip(audio.right, vocals.right).map { $0 - $1 },
@@ -227,6 +293,8 @@ public actor SeparationQueue {
                 try FileManager.default.createDirectory(at: paths.songCache(song.audioHash), withIntermediateDirectories: true)
                 try vocals.write(to: paths.vocals(song.audioHash))
                 try instrumental.write(to: paths.instrumental(song.audioHash))
+                // Only a game needs these: failing to keep them never spoils the song.
+                try? Self.writeGameStems(all, song.audioHash, paths)
             }
             guard try await library.song(id) != nil else {
                 // Removed while it was being prepared.

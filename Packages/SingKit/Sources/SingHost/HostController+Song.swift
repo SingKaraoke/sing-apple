@@ -129,7 +129,7 @@ extension HostController {
 
     /// A song or a quiz game is on.
     var showRunning: Bool {
-        ![.idle, .finished].contains(nowPlaying.state) || quizInProgress
+        ![.idle, .finished].contains(nowPlaying.state) || quizInProgress || showInProgress
     }
 
     var quizInProgress: Bool { quiz.map { $0.state.phase != .gameOver } ?? false }
@@ -137,7 +137,7 @@ extension HostController {
     /// Holds off sleep while a party is on, so the TV and pads never lose the Mac.
     func updateKeepAwake() {
         // Between two games people still talk in front of the TV.
-        let quizNight = mode == .quiz && Date.now.timeIntervalSince(lastActivity) < 30 * 60
+        let quizNight = (mode == .quiz || mode == .show) && Date.now.timeIntervalSince(lastActivity) < 30 * 60
         let want = session != nil || showRunning || quizNight || !preparing.isEmpty
         if want, sleepAssertion == 0 {
             var id: IOPMAssertionID = 0

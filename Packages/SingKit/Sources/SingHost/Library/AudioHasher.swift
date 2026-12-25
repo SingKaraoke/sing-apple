@@ -95,6 +95,15 @@ public struct SingPaths: Sendable {
     public func artwork(_ hash: String) -> URL { songCache(hash).appendingPathComponent("artwork.jpg") }
     public func vocals(_ hash: String) -> URL { songCache(hash).appendingPathComponent("vocals.caf") }
     public func instrumental(_ hash: String) -> URL { songCache(hash).appendingPathComponent("instrumental.caf") }
+    /// Drums, bass and other instruments, for the blind test's layers.
+    public func gameStemFiles(_ hash: String) -> [URL] { ["drums.m4a", "bass.m4a", "other.m4a"].map { songCache(hash).appendingPathComponent($0) } }
+    /// Written last: its presence says the three files are complete. `start` is nil when the song has no passage with all of them.
+    public func gameStemInfo(_ hash: String) -> URL { songCache(hash).appendingPathComponent("layers.json") }
+    func gameStems(_ hash: String) -> (files: [URL], start: Double)? {
+        guard let d = try? Data(contentsOf: gameStemInfo(hash)), let start = (try? JSONDecoder().decode(GameStemInfo.self, from: d))?.start else { return nil }
+        let files = gameStemFiles(hash)
+        return files.allSatisfy { FileManager.default.fileExists(atPath: $0.path) } ? (files, start) : nil
+    }
     public func lyrics(_ hash: String) -> URL { songCache(hash).appendingPathComponent("lyrics.json") }
     public func pitch(_ hash: String) -> URL { songCache(hash).appendingPathComponent("pitch.json") }
 
@@ -104,3 +113,5 @@ public struct SingPaths: Sendable {
         }
     }
 }
+
+struct GameStemInfo: Codable { var start: Double? }

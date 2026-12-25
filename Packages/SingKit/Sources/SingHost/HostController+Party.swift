@@ -190,6 +190,7 @@ extension HostController {
 extension HostController {
     /// The simplified melody the TV draws, for other screens such as the Apple TV app.
     public func displayPitch(songID: SongID) async -> PitchTrack? {
+        guard !showHidesSongs else { return nil }
         if nowPlaying.entry?.song.id == songID, let d = displayPitch { return d }
         guard let r = try? await library.song(songID), let d = try? Data(contentsOf: paths.pitch(r.audioHash)),
               let t = try? JSONDecoder().decode(PitchTrack.self, from: d) else { return nil }

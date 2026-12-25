@@ -272,7 +272,7 @@ extension HostController {
             case "guests": true
             case "mac": false
             case "hosts": pad.role == .host
-            default: pad.role == .host || (settings.privacy.guestsControlLive && ["playback", "queue", "quiz"].contains(section))
+            default: pad.role == .host || (settings.privacy.guestsControlLive && ["playback", "queue", "quiz", "show"].contains(section))
             }
         }
         var next = settings
@@ -282,11 +282,12 @@ extension HostController {
         if allowed("queue"), incoming.queue != settings.queue { next.queue = incoming.queue; changed.append("queue") }
         if allowed("theme"), incoming.theme != settings.theme { next.theme = incoming.theme; changed.append("theme") }
         if allowed("quiz"), incoming.quiz != settings.quiz { next.quiz = incoming.quiz; changed.append("quiz") }
+        if allowed("show"), incoming.show != settings.show { next.show = incoming.show; changed.append("show") }
         if pad.role == .host, incoming.system.askModeAtLaunch != settings.system.askModeAtLaunch {
             next.system.askModeAtLaunch = incoming.system.askModeAtLaunch
             changed.append("launch")
         }
-        if changed.isEmpty, next == settings, incoming.tv != settings.tv || incoming.playback != settings.playback || incoming.queue != settings.queue || incoming.theme != settings.theme || incoming.quiz != settings.quiz {
+        if changed.isEmpty, next == settings, incoming.tv != settings.tv || incoming.playback != settings.playback || incoming.queue != settings.queue || incoming.theme != settings.theme || incoming.quiz != settings.quiz || incoming.show != settings.show {
             throw ErrorBody(code: "locked", message: "The owner locked these settings.")
         }
         if !changed.isEmpty { audit(pad.name, "changed \(changed.joined(separator: ", ")) settings") }

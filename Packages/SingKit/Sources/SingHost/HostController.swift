@@ -140,6 +140,39 @@ public final class HostController: HostAPI {
     /// A game left when switching back to karaoke, picked up by "Reprendre la partie".
     public internal(set) var quizSuspended: QuizEngine?
     @ObservationIgnored var quizChampion: QuizChampion?
+    /// "Le Grand Show" in progress, and one set aside.
+    public internal(set) var show: ShowGame?
+    public internal(set) var showSuspended: ShowGame?
+    @ObservationIgnored var showTask: Task<Void, Never>?
+    @ObservationIgnored var showSkipWait: (() -> Void)?
+    /// The show plays the song in `nowPlaying`: its end belongs to the show.
+    @ObservationIgnored var showSinging = false
+    @ObservationIgnored var showSongOver = false
+    /// The evening handed the room to "La Suite !" for a segment.
+    @ObservationIgnored var showHostsQuiz = false
+    /// Time counted for the blind test question, pauses and buzzes left out.
+    @ObservationIgnored var showElapsed = 0.0
+    @ObservationIgnored var showOpenedAt = Date.distantPast
+    @ObservationIgnored var showPausedAt: Date?
+    /// Songs of tonight's blind tests, never asked twice.
+    @ObservationIgnored var showNight = ShowNight()
+    @ObservationIgnored var showDeck: StemDeck?
+    @ObservationIgnored var showRecognizer: (language: String, engine: QuizListener.Engine?)?
+    @ObservationIgnored var showListener: QuizListener?
+    @ObservationIgnored var showSingAnswer: Bool?
+    /// Mic of each player, while a singing game is on.
+    @ObservationIgnored var showSources: [String: String] = [:]
+    @ObservationIgnored var showKeepers: [String: ScoreKeeper] = [:]
+    /// Only these mics are heard; nil leaves them all to their own volume. The chosen volumes and mutes are never touched.
+    @ObservationIgnored var micGate: Set<String>? { didSet { if micGate != oldValue { applySourceGains() } } }
+    @ObservationIgnored var liveBattle: LiveBattle?
+    @ObservationIgnored var showBuzzTask: Task<Void, Never>?
+    /// Missing words: the voice is silent over the hidden line.
+    @ObservationIgnored var showMuted = false
+    /// "Replay" keeps the song.
+    @ObservationIgnored var showSameSong: SongID?
+    /// Mode asked for while a karaoke song finishes.
+    @ObservationIgnored var pendingMode: AppMode = .quiz
     @ObservationIgnored var howlSince: Date?
     @ObservationIgnored var howlMidi: Float?
     @ObservationIgnored var duckUntil: Date?
@@ -307,6 +340,7 @@ public final class HostController: HostAPI {
         if settings.playback.micEnabled, env["SING_NO_MIC"] == nil { await startMic() }
         await restoreResumePoint()
         await loadQuizMemory()
+        await loadShowMemory()
         mode = settings.system.askModeAtLaunch ? nil : (AppMode(rawValue: settings.system.lastMode) ?? .karaoke)
         if env["SING_NO_MIC"] == nil { playOpeningJingle() }
         Task { await checkMissingFiles() }
@@ -562,6 +596,8 @@ public final class HostController: HostAPI {
         return cached
     }
 
+    func setPitchTrack(_ t: PitchTrack?) { pitchTrack = t }
+
     func resetLiveScore() {
         livePoints = []
         liveScore = nil
@@ -592,7 +628,7 @@ public final class HostController: HostAPI {
         let cf = settings.playback.crossfadeSeconds
         playback.fade = cf > 0 ? max(0, min(1, min(playback.position / cf, (playback.duration - playback.position) / cf))) : 1
         let shift = Float(playback.keyShift)
-        let sungNow = mic.livePitch.midi ?? phonePitch
+        let sungNow = micGate == nil ? mic.livePitch.midi ?? phonePitch : showMidi
         scoreKeeper.add(time: t, sungMidi: sungNow.map { $0 - shift }, level: mic.level, shift: shift)
         if mic.channelCount > 1 {
             let levels = mic.channelLevels
@@ -603,6 +639,7 @@ public final class HostController: HostAPI {
             let on = streaming.contains(d.padID)
             phoneKeepers[d.padID, default: ScoreKeeper()].add(time: t, sungMidi: on ? d.pitch.midi.map { $0 - shift } : nil, level: on ? d.meter.value : 0, shift: shift)
         }
+        sampleShow(at: t, shift: shift)
         correctPitch(target: pitchTrack?.target(at: t).map { $0 + shift })
         sampleVoices(at: t, shift: shift)
         guard let sung = sungNow.map({ $0 - shift }) else { return }
@@ -647,11 +684,11 @@ public final class HostController: HostAPI {
 
     // MARK: Queue
 
-    public func enqueue(songID: SongID, singerIDs: [SingerID], playNext: Bool, by pad: String?, battle: Bool = false) async throws {
+    public func enqueue(songID: SongID, singerIDs: [SingerID], playNext: Bool, by pad: String?, battle: Bool = false, liveBattle: Bool = false) async throws {
         guard let record = try await library.song(songID) else { throw QueueError.notFound }
         let chosen = singerIDs.compactMap { id in singers.first { $0.id == id } }
         var entry = QueueEntry(song: summary(record), singers: chosen, addedBy: pad)
-        if battle, chosen.count >= 2 { entry.battle = true }
+        if liveBattle, chosen.count >= 2 { entry.liveBattle = true } else if battle, chosen.count >= 2 { entry.battle = true }
         try queue.add(entry, playNext: playNext, maxPerSinger: settings.queue.maxQueuedPerSinger, fairRotation: settings.queue.fairRotation)
         await logQueueEvent("added", songID: songID, singers: singerIDs, pad: pad)
         if evicted.remove(songID) != nil { saveEvicted() }
@@ -788,8 +825,8 @@ public final class HostController: HostAPI {
     // MARK: Playback
 
     public func playNext() async {
-        // The karaoke waits while the quiz has the room.
-        guard mode != .quiz else { return }
+        // The karaoke waits while the quiz or the show has the room.
+        guard mode != .quiz, mode != .show else { return }
         playGeneration += 1
         let generation = playGeneration
         startingEntry = nil
@@ -899,6 +936,7 @@ public final class HostController: HostAPI {
             beginPlay(entry)
             startTake(entry)
             startMeters()
+            startQueuedBattle(entry)
         } catch {
             // The song goes back on top of the queue, ready to be started again once the sound is back.
             lastError = "Audio output error: \(error.localizedDescription)"
@@ -953,6 +991,7 @@ public final class HostController: HostAPI {
             if again { lastResult = nil; beginPlay(entry) }
             startTake(entry)
             startMeters()
+            startQueuedBattle(entry)
         }
         syncPosition()
         scheduleBroadcast()
@@ -1018,6 +1057,7 @@ public final class HostController: HostAPI {
 
     func songFinished(skipped: Bool) {
         if quizOwnsPlayback { quizSongEnded(); return }
+        if showSinging { showSongOver = true; return }
         if isReplaying { replayFinished(); return }
         let entry = nowPlaying.entry
         let scored = scoreKeeper.result(track: pitchTrack, upTo: playback.duration, tolerance: scoreTolerance)
@@ -1063,6 +1103,7 @@ public final class HostController: HostAPI {
                 let tie = parts.filter { $0.count == win.count }.count > 1
                 lastResult?.title = tie ? "It's a tie!" : "\(win.name) wins the battle!"
             }
+            if entry.liveBattle == true { applyQueuedBattle() }
             if usedLoop {
                 lastResult?.comment = "Practice run: not saved to the stats."
             }
@@ -1175,6 +1216,7 @@ public final class HostController: HostAPI {
             Task { await enforceStorageLimits() }
         }
         guard nowPlaying.state == .playing else { return }
+        let resumable = mode != .show
         let idx = lyrics?.lineIndex(at: lyricTime)
         let line = idx.flatMap { lyrics?.lines[$0].text }
         let next = idx.map { $0 + 1 }.flatMap { i in (lyrics?.lines.indices.contains(i) ?? false) ? lyrics?.lines[i].text : nil }
@@ -1185,7 +1227,7 @@ public final class HostController: HostAPI {
         }
         // Sent from here, not written to `nowPlaying`: every window showing the song would redraw each second.
         await server?.broadcast(.position(.init(positionMs: Int(playback.position * 1000), at: .now, lineIndex: idx)))
-        if Date.now.timeIntervalSince(lastResumeSave) >= 5 {
+        if resumable, Date.now.timeIntervalSince(lastResumeSave) >= 5 {
             lastResumeSave = .now
             saveResumePoint()
         }
@@ -1322,7 +1364,7 @@ public final class HostController: HostAPI {
         mic.gain = settings.playback.micGain
         mic.reverbMix = settings.playback.micReverb
         mic.preset = MicPreset(rawValue: settings.playback.micPreset) ?? .hall
-        mic.separateMics = settings.playback.separateMics
+        mic.separateMics = settings.playback.separateMics || showSplitsInputs
         applySourceGains()
         mic.correctionStrength = settings.playback.pitchCorrection
         mic.autoTune = settings.playback.autoTune
@@ -1397,6 +1439,9 @@ public final class HostController: HostAPI {
         state.mode = mode
         state.quiz = quizStateForScreens
         state.quizResumable = quizSuspended != nil
+        state.show = showStateForScreens
+        state.showResumable = showSuspended != nil
+        state.liveBattle = mode == .show ? nil : liveBattle?.scores
         return state
     }
 
@@ -1554,12 +1599,12 @@ public final class HostController: HostAPI {
     }
 
     public func artwork(songID: SongID) async -> Data? {
-        guard let s = try? await library.song(songID), s.hasArtwork else { return nil }
+        guard !showHidesSongs, let s = try? await library.song(songID), s.hasArtwork else { return nil }
         return try? Data(contentsOf: paths.artwork(s.audioHash))
     }
 
     public func lyrics(songID: SongID, translateTo: String?) async -> Lyrics? {
-        guard let s = try? await library.song(songID) else { return nil }
+        guard !showHidesSongs, let s = try? await library.song(songID) else { return nil }
         var base: Lyrics? = nowPlaying.entry?.song.id == songID ? lyrics : nil
         if base == nil { base = await lyricsService.resolve(s)?.romanized() }
         guard let base, let lang = translateTo else { return base }
@@ -1658,7 +1703,7 @@ public final class HostController: HostAPI {
             for id in e.singerIDs where !(await mayActAs(id, pad: pad)) {
                 throw ErrorBody(code: "pin", message: "\(singers.first { $0.id == id }?.name ?? "That singer") has a PIN. Enter it on this device first.")
             }
-            try await enqueue(songID: e.songID, singerIDs: e.singerIDs, playNext: e.playNext && live, by: pad.padID, battle: e.battle ?? false)
+            try await enqueue(songID: e.songID, singerIDs: e.singerIDs, playNext: e.playNext && live, by: pad.padID, battle: e.battle ?? false, liveBattle: e.liveBattle ?? false)
         case .remove(let id):
             try removeFromQueue(id, by: pad)
         case .move(let m):
@@ -1666,6 +1711,7 @@ public final class HostController: HostAPI {
             try moveInQueue(m.entryID, to: m.toIndex)
         case .transport(let c):
             guard live else { throw QueueError.notAllowed }
+            if mode == .show { showTransport(c); return }
             switch c {
             case .play: play()
             case .pause: pauseFromPad()
@@ -1674,7 +1720,7 @@ public final class HostController: HostAPI {
             case .stop: stopPlayback()
             }
         case .seek(let ms):
-            guard live else { throw QueueError.notAllowed }
+            guard live, mode != .show else { throw QueueError.notAllowed }
             seek(to: Double(ms) / 1000)
         case .setGuideVocal(let v):
             guard live else { throw QueueError.notAllowed }

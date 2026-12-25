@@ -46,7 +46,7 @@ extension HostController {
     /// Takes the song out of the library with its prepared files. The music file and the evening's history stay.
     public func removeSong(_ id: SongID, by who: String) async throws {
         guard let s = try await library.song(id) else { throw QueueError.notFound }
-        guard nowPlaying.entry?.song.id != id || [.idle, .finished].contains(nowPlaying.state), !(quizInProgress && quizSongRecord?.id == id) else {
+        guard nowPlaying.entry?.song.id != id || [.idle, .finished].contains(nowPlaying.state), !(quizInProgress && quizSongRecord?.id == id), !(showInProgress && show?.blind?.question?.song.id == id) else {
             throw ErrorBody(code: "busy", message: "This song is on stage. Remove it once it is over.")
         }
         for e in queue.entries where e.song.id == id { try? queue.remove(e.id) }

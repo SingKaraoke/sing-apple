@@ -11,17 +11,22 @@ extension HostController {
     /// Switches between karaoke and the quiz. Leaving a game keeps it for "Reprendre la partie".
     public func setMode(_ m: AppMode) {
         if settings.system.lastMode != m.rawValue { settings.system.lastMode = m.rawValue }
+        // The evening's "La Suite !" segment ends when someone asks for the show again.
+        if m == .show, showHostsQuiz { quizEndNow(save: true); quiz?.setPhase(.gameOver); scheduleBroadcast(); return }
         guard mode != m else { return }
-        if m == .quiz {
+        if m != .karaoke {
+            if mode == .quiz { quizLeave() }
+            if mode == .show { showLeave() }
             let busy = [.playing, .paused, .countdown, .preparing].contains(nowPlaying.state)
             if busy, settings.quiz.switchAfterSong, nowPlaying.state == .playing {
                 quizSwitchPending = true
+                pendingMode = m
                 if mode == nil { mode = .karaoke }
-                Task { await server?.broadcast(.toast(.init(message: "La Suite ! commence après cette chanson"))) }
+                Task { await server?.broadcast(.toast(.init(message: m == .show ? "Le Grand Show commence après cette chanson" : "La Suite ! commence après cette chanson"))) }
                 scheduleBroadcast()
                 return
             }
-            mode = .quiz
+            mode = m
             lastActivity = .now
             // A song still loading must not start under the quiz.
             if nowPlaying.state != .playing { playGeneration += 1 }
@@ -30,7 +35,9 @@ extension HostController {
             quizSound("quiz-theme")
         } else {
             quizSwitchPending = false
+            let inEvening = showHostsQuiz
             quizLeave()
+            if inEvening || mode == .show { showLeave() }
             mode = m
         }
         scheduleBroadcast()
@@ -58,7 +65,7 @@ extension HostController {
         let hold = max(7, settings.tv.resultSeconds)
         Task {
             try? await Task.sleep(for: .seconds(hold))
-            if self.mode != .quiz { self.setMode(.quiz) }
+            if self.mode != self.pendingMode { self.setMode(self.pendingMode) }
         }
     }
 

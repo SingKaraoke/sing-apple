@@ -26,6 +26,8 @@ final class PhoneMicReceiver: @unchecked Sendable {
         var roundTrips: [Double] = []
         /// The last beep test's loop, kept so later readings still show the speakers' share.
         var loopMs: Double?
+        /// The volume reached so far: it glides to the wanted one, so opening or closing a mic never clicks.
+        var level: Float?
         var networkMs: Double? { roundTrips.isEmpty ? nil : roundTrips.sorted()[roundTrips.count / 2] / 2 }
         init(padID: String, name: String) { self.padID = padID; self.name = name }
     }
@@ -42,6 +44,8 @@ final class PhoneMicReceiver: @unchecked Sendable {
     private var pinger: DispatchSourceTimer?
     private var beep: BeepTest?
 
+    /// From silence to full volume in 15 ms.
+    static let glide = Float(1 / (0.015 * sampleRate))
     static let pingSeq: UInt32 = 0xFFFF_FFFF
     static let reportSeq: UInt32 = 0xFFFF_FFFE
 
@@ -134,8 +138,17 @@ final class PhoneMicReceiver: @unchecked Sendable {
         for d in list {
             d.ring.read(into: scratch, count: n)
             let k = g[d.padID] ?? 1
-            guard k > 0 else { continue }
-            for i in 0..<n { out[i] += scratch[i] * k }
+            var now = d.level ?? k
+            if now == k {
+                if k > 0 { for i in 0..<n { out[i] += scratch[i] * k } }
+            } else {
+                let step = Self.glide
+                for i in 0..<n {
+                    now = now < k ? min(k, now + step) : max(k, now - step)
+                    out[i] += scratch[i] * now
+                }
+            }
+            d.level = now
         }
         if let b = lock.withLock({ beep }) { b.render(into: out, count: n) }
     }

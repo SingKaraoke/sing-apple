@@ -86,7 +86,7 @@ extension HostController {
 
     /// One live line and live score per singer, judged like the main line against the bars on screen.
     func sampleVoices(at t: Double, shift: Float) {
-        let sources = voiceSources()
+        let sources = voiceSources().filter { s in micGate.map { gateLets(s.id, $0) } ?? true }
         guard sources.count >= 2 else {
             if !liveVoices.isEmpty { liveVoices = []; voiceTracks = [:] }
             return

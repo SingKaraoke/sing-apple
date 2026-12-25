@@ -508,6 +508,22 @@ public final class MicEngine {
     public var correctionCents: Float = 0 { didSet { applyTunerPitch() } }
     /// Volume of the Mac's input when its channels are not mixed separately.
     public var inputVolume: Float = 1 { didSet { if usesMacMic, inputTouched { engine.inputNode.volume = inputVolume } } }
+    private var inputFade: Task<Void, Never>?
+
+    /// Glides the Mac's input to a volume in about 40 ms.
+    func fadeInput(to target: Float) {
+        inputFade?.cancel()
+        let from = inputVolume
+        guard abs(from - target) > 0.001, isRunning, usesMacMic else { inputVolume = target; return }
+        inputFade = Task { [weak self] in
+            for i in 1...5 {
+                try? await Task.sleep(for: .milliseconds(8))
+                guard let self, !Task.isCancelled else { return }
+                self.inputVolume = from + (target - from) * Float(i) / 5
+            }
+        }
+    }
+
     private var tunerOn = false
     var needsTuner: Bool { correctionStrength > 0 || autoTune > 0 || voicePitch != 0 }
 
@@ -897,11 +913,12 @@ public final class MicEngine {
                 dry.feed("input-any", data[loudestChannel], n, buf.format.sampleRate)
             }
             if let ring {
-                let g = gains.values
+                let g = gains.glide()
                 var mixed = [Float](repeating: 0, count: n)
                 for c in 0..<count {
-                    let ch = data[c], k = c < g.count ? g[c] : 1
-                    for i in 0..<n { mixed[i] += ch[i] * k }
+                    let ch = data[c], k = c < g.count ? g[c] : (from: 1, to: 1)
+                    let step = (k.to - k.from) / Float(max(1, n))
+                    for i in 0..<n { mixed[i] += ch[i] * (k.from + step * Float(i)) }
                 }
                 ring.write(mixed)
             }
@@ -933,6 +950,15 @@ public final class MixGains: @unchecked Sendable {
     public var values: [Float] {
         get { lock.withLock { _values } }
         set { lock.withLock { _values = newValue } }
+    }
+
+    private var reached: [Float] = [1, 1, 1, 1]
+    /// Volumes for the next buffer: from where the last one ended to the wanted ones, so a change never clicks.
+    func glide() -> [(from: Float, to: Float)] {
+        lock.withLock {
+            defer { reached = _values }
+            return _values.enumerated().map { (reached.indices.contains($0.offset) ? reached[$0.offset] : $0.element, $0.element) }
+        }
     }
 }
 

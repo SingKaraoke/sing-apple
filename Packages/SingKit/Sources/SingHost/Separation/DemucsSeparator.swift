@@ -50,10 +50,18 @@ public struct StereoAudio: Sendable {
         return StereoAudio(left: Array(UnsafeBufferPointer(start: outBuf.floatChannelData![0], count: n)), right: Array(UnsafeBufferPointer(start: outBuf.floatChannelData![1], count: n)), sampleRate: sampleRate)
     }
 
+    /// AAC, about a tenth of the lossless size: good enough for a game, and three files per song.
+    public func writeCompressed(to url: URL) throws {
+        try write(to: url, settings: [AVFormatIDKey: kAudioFormatMPEG4AAC, AVSampleRateKey: sampleRate, AVNumberOfChannelsKey: 2, AVEncoderBitRateKey: 160_000])
+    }
+
     public func write(to url: URL) throws {
+        try write(to: url, settings: [AVFormatIDKey: kAudioFormatAppleLossless, AVSampleRateKey: sampleRate, AVNumberOfChannelsKey: 2, AVEncoderBitDepthHintKey: 16])
+    }
+
+    private func write(to url: URL, settings: [String: Any]) throws {
         let format = AVAudioFormat(commonFormat: .pcmFormatFloat32, sampleRate: sampleRate, channels: 2, interleaved: false)!
-        let settings: [String: Any] = [AVFormatIDKey: kAudioFormatAppleLossless, AVSampleRateKey: sampleRate, AVNumberOfChannelsKey: 2, AVEncoderBitDepthHintKey: 16]
-        let tmp = url.deletingLastPathComponent().appendingPathComponent(".\(url.lastPathComponent).partial")
+        let tmp = url.deletingLastPathComponent().appendingPathComponent(".partial-\(url.lastPathComponent)")
         try? FileManager.default.removeItem(at: tmp)
         do {
             let file = try AVAudioFile(forWriting: tmp, settings: settings, commonFormat: .pcmFormatFloat32, interleaved: false)
@@ -101,6 +109,15 @@ public final class DemucsSeparator: @unchecked Sendable {
 
     /// Returns the vocal stem. Progress is reported from 0 to 1.
     public func separateVocals(_ audio: StereoAudio, progress: (@Sendable (Double) -> Bool)? = nil) throws -> StereoAudio {
+        try separate(audio, sources: [Self.vocalsIndex], progress: progress)[0]
+    }
+
+    /// Drums, bass, other instruments and vocals, in that order. The model computes them all at once.
+    public func separateAll(_ audio: StereoAudio, progress: (@Sendable (Double) -> Bool)? = nil) throws -> [StereoAudio] {
+        try separate(audio, sources: Array(Self.sources.indices), progress: progress)
+    }
+
+    func separate(_ audio: StereoAudio, sources wanted: [Int], progress: (@Sendable (Double) -> Bool)? = nil) throws -> [StereoAudio] {
         let n = audio.count
         let mono = zip(audio.left, audio.right).map { ($0 + $1) / 2 }
         let mean = vDSP.mean(mono)
@@ -117,8 +134,8 @@ public final class DemucsSeparator: @unchecked Sendable {
         let wmax = weight.max() ?? 1
         weight = weight.map { $0 / wmax }
 
-        var outL = [Float](repeating: 0, count: n)
-        var outR = [Float](repeating: 0, count: n)
+        var outL = Array(repeating: [Float](repeating: 0, count: n), count: wanted.count)
+        var outR = outL
         var sumW = [Float](repeating: 0, count: n)
         let offsets = Array(Swift.stride(from: 0, to: max(n, 1), by: stride))
         for (ci, offset) in offsets.enumerated() {
@@ -129,20 +146,23 @@ public final class DemucsSeparator: @unchecked Sendable {
                 cl[i] = left[offset + i]
                 cr[i] = right[offset + i]
             }
-            let (vl, vr) = try runChunk(cl, cr)
-            for i in 0..<len {
-                outL[offset + i] += vl[i] * weight[i]
-                outR[offset + i] += vr[i] * weight[i]
-                sumW[offset + i] += weight[i]
+            for (k, stem) in try runChunk(cl, cr, sources: wanted).enumerated() {
+                for i in 0..<len {
+                    outL[k][offset + i] += stem.0[i] * weight[i]
+                    outR[k][offset + i] += stem.1[i] * weight[i]
+                }
             }
+            for i in 0..<len { sumW[offset + i] += weight[i] }
             if let progress, !progress(Double(ci + 1) / Double(offsets.count)) { throw SeparationError.cancelled }
         }
-        for i in 0..<n {
-            let w = max(sumW[i], 1e-8)
-            outL[i] = outL[i] / w * std + mean
-            outR[i] = outR[i] / w * std + mean
+        return wanted.indices.map { k in
+            for i in 0..<n {
+                let w = max(sumW[i], 1e-8)
+                outL[k][i] = outL[k][i] / w * std + mean
+                outR[k][i] = outR[k][i] / w * std + mean
+            }
+            return StereoAudio(left: outL[k], right: outR[k], sampleRate: audio.sampleRate)
         }
-        return StereoAudio(left: outL, right: outR, sampleRate: audio.sampleRate)
     }
 
     private func spec(_ x: [Float]) -> (re: [[Float]], im: [[Float]]) {
@@ -163,7 +183,7 @@ public final class DemucsSeparator: @unchecked Sendable {
         return Array(x[pad..<(pad + length)])
     }
 
-    private func runChunk(_ l: [Float], _ r: [Float]) throws -> ([Float], [Float]) {
+    private func runChunk(_ l: [Float], _ r: [Float], sources wanted: [Int]) throws -> [([Float], [Float])] {
         let L = Self.segmentLength
         let T = frames
         let F = bins
@@ -193,9 +213,8 @@ public final class DemucsSeparator: @unchecked Sendable {
         }
         let fs = freq.strides.map(\.intValue)
         let ts = time.strides.map(\.intValue)
-        let s = Self.vocalsIndex
 
-        func readFreq(_ ch: Int) -> (re: [[Float]], im: [[Float]]) {
+        func readFreq(_ s: Int, _ ch: Int) -> (re: [[Float]], im: [[Float]]) {
             var re = [[Float]](repeating: [Float](repeating: 0, count: F), count: T)
             var im = re
             let reC = s * 4 + ch * 2
@@ -209,15 +228,14 @@ public final class DemucsSeparator: @unchecked Sendable {
             return (re, im)
         }
 
-        var result: [[Float]] = []
-        for ch in 0..<2 {
-            let z = readFreq(ch)
+        func wave(_ s: Int, _ ch: Int) -> [Float] {
+            let z = readFreq(s, ch)
             var wave = ispec(re: z.re, im: z.im, length: L)
             let tc = s * 2 + ch
             for i in 0..<L { wave[i] += value(time, [0, tc, i], ts) }
-            result.append(wave)
+            return wave
         }
-        return (result[0], result[1])
+        return wanted.map { (wave($0, 0), wave($0, 1)) }
     }
 
     @inline(__always)

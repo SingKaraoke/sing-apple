@@ -399,6 +399,8 @@ public struct ShowBlindState: Codable, Sendable, Hashable {
     public var singer: String?
     public var doubled: Bool?
     public var words: [String]?
+    /// What was to be sung, once judged.
+    public var expected: String?
 
     public init(index: Int, total: Int, kind: BlindKind, mode: BlindAnswerMode, aloud: Bool = false, value: Int) {
         self.index = index

@@ -75,9 +75,12 @@ extension HostController {
         await enrichMetadata(limit: 200)
         let pending = songs.filter { $0.readiness != .ready && $0.readiness != .missingFile && !evicted.contains($0.id) }.map(\.id)
         audit("Mac", "ran the nightly upkeep")
-        guard modelAvailable, !pending.isEmpty else { return }
+        guard modelAvailable else { return }
+        let bare = await songsMissingStems()
+        guard !pending.isEmpty || !bare.isEmpty else { return }
         updateProcessingHold()
         await separation.enqueueBackground(pending)
+        await separation.enqueueStems(bare)
         // The library may be prepared until this is over; six hours is the most a night can take.
         let until = Date.now.addingTimeInterval(6 * 3600)
         while Date.now < until, !(await separation.isIdle) { try? await Task.sleep(for: .seconds(5)) }

@@ -77,10 +77,11 @@ extension HostController {
     public var micLevels: [Float] { mic.isRunning ? mic.channelLevels + (mic.phones.activeDevices.isEmpty ? [] : [mic.phones.level]) : [] }
 
     /// Mac inputs one by one only when they are mixed separately; otherwise the Mac's mic is one source.
-    private var separateInputs: Bool { settings.playback.separateMics && mic.channelCount > 1 }
+    private var separateInputs: Bool { (settings.playback.separateMics || showSplitsInputs) && mic.channelCount > 1 }
 
     func sourceGain(_ id: String) -> Double {
-        settings.playback.mutedMicSources.contains(id) ? 0 : volume(of: id)
+        if let gate = micGate, !gateLets(id, gate) { return 0 }
+        return settings.playback.mutedMicSources.contains(id) ? 0 : volume(of: id)
     }
 
     func volume(of id: String) -> Double {
@@ -92,7 +93,7 @@ extension HostController {
     func applySourceGains() {
         let channels = max(1, mic.channelCount)
         mic.mixGains.values = (0..<4).map { c in Float(sourceGain(separateInputs ? "input-\(min(c, channels - 1))" : "input-0")) }
-        mic.inputVolume = Float(sourceGain("input-0"))
+        mic.fadeInput(to: Float(sourceGain("input-0")))
         var phones: [String: Float] = [:]
         for d in mic.phones.devices { phones[d.padID] = Float(sourceGain("phone-\(d.padID)")) }
         mic.phones.setGains(phones)

@@ -181,6 +181,8 @@ public struct RelayEngine: Codable, Sendable {
     public var announceAt: TimeInterval? {
         guard let i = nextIndex else { return nil }
         guard i > 0 else { return -.infinity }
+        // Who is left must be known before the next stage is drawn.
+        if elimination, slots[i - 1] == .all, !judgedAll { return .infinity }
         return max(sections[i - 1].start + 0.2, sections[i].start - announceSeconds)
     }
 

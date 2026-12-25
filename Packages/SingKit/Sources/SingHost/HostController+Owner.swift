@@ -169,7 +169,7 @@ extension HostController {
 
     nonisolated static func category(ofCacheFile name: String) -> String {
         switch name {
-        case "vocals.caf", "instrumental.caf": "stems"
+        case "vocals.caf", "instrumental.caf", "drums.m4a", "bass.m4a", "other.m4a", "layers.json": "stems"
         case "artwork.jpg": "artwork"
         case _ where name.hasPrefix("translation-"): "translations"
         default: "analysis"
@@ -312,10 +312,38 @@ extension HostController {
                 && FileManager.default.fileExists(atPath: paths.vocals(r.audioHash).path)
         }.sorted { ($0.lastPlayedAt ?? $0.addedAt) < ($1.lastPlayedAt ?? $1.addedAt) }
         var freed: Int64 = 0
+        // The blind test's extra stems go first: the songs themselves can still be sung.
+        for r in records where freed < overBy {
+            for f in paths.gameStemFiles(r.audioHash) + [paths.gameStemInfo(r.audioHash)] where FileManager.default.fileExists(atPath: f.path) {
+                freed += Self.size(of: f).bytes
+                try? FileManager.default.removeItem(at: f)
+            }
+        }
         for r in records where freed < overBy {
             let res = await clearCache(ClearCacheRequest(category: "stems", songID: r.id))
             freed += res.freedBytes
         }
+    }
+
+    /// Ready songs still without their four stems, as many as the storage limits leave room for.
+    func songsMissingStems() async -> [SongID] {
+        let records = ((try? await library.all()) ?? []).filter { $0.readiness == .ready && !$0.missing && !FileManager.default.fileExists(atPath: paths.gameStemInfo($0.audioHash).path) }
+        let s = settings.storage
+        guard !records.isEmpty else { return [] }
+        let report = await storageReport()
+        guard !report.lowDisk else { return [] }
+        var room = Int64.max
+        if s.limitGB > 0 { room = min(room, Int64(s.limitGB * 1e9) - report.totalBytes) }
+        if s.stemsLimitGB > 0 { room = min(room, Int64(s.stemsLimitGB * 1e9) - (report.categories.first { $0.id == "stems" }?.bytes ?? 0)) }
+        // About 15 MB a song, with some margin so the limit is not reached the next day.
+        return records.sorted { ($0.lastPlayedAt ?? $0.addedAt) > ($1.lastPlayedAt ?? $1.addedAt) }.prefix(Int(max(0, min(room / 25_000_000, 100_000)))).compactMap(\.id)
+    }
+
+    /// Prepares the blind test's layers for the songs already in the library.
+    public func prepareStems() async {
+        guard modelAvailable else { return }
+        await separation.enqueueStems(await songsMissingStems())
+        scheduleBroadcast()
     }
 
     static func gb(_ b: Int64) -> String {
@@ -329,7 +357,7 @@ extension HostController {
         let sys = settings.system
         let singing = nowPlaying.state == .playing || nowPlaying.state == .countdown
         // The nightly upkeep prepares the library even when that is off during the day, but never over someone singing.
-        var hold = (!sys.processLibraryInBackground && !inMaintenance) || (sys.pauseProcessingWhileSinging && (singing || quizInProgress)) || thermalHold
+        var hold = (!sys.processLibraryInBackground && !inMaintenance) || (sys.pauseProcessingWhileSinging && (singing || quizInProgress || showInProgress)) || thermalHold
         if sys.restAfterMinutes > 0 {
             if let start = processingStartedAt, Date.now.timeIntervalSince(start) > sys.restAfterMinutes * 60 {
                 restUntil = .now.addingTimeInterval(10 * 60)
@@ -341,6 +369,7 @@ extension HostController {
         let nextReady = queue.entries.first.map { e in songs.first { $0.id == e.song.id }?.readiness == .ready } ?? true
         separation.gate.holdAll = sys.pauseProcessingWhileSinging && singing && nextReady
         separation.gate.holdBackground = hold
+        separation.gate.holdStems = singing || quizInProgress || showInProgress
         if hold != processingHeld {
             processingHeld = hold
             let sep = separation
