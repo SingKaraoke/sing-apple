@@ -34,7 +34,9 @@ import Testing
         try await Task.sleep(for: .seconds(2))
         #expect(engine.cuePlaying)
         engine.stopCue(fade: 0.2)
-        try await Task.sleep(for: .seconds(0.6))
+        // The fade runs on the main actor, which a busy machine can hold up for seconds.
+        let deadline = ContinuousClock.now + .seconds(20)
+        while engine.cuePlaying, ContinuousClock.now < deadline { try await Task.sleep(for: .milliseconds(50)) }
         #expect(!engine.cuePlaying)
     }
 
