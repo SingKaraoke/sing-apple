@@ -107,20 +107,25 @@ public struct FlowRow: Layout {
         return rows
     }
 
+    private func rowWidth(_ row: [(Int, CGSize)]) -> CGFloat {
+        let words: CGFloat = row.map(\.1.width).reduce(0, +)
+        return words + spacing * CGFloat(max(0, row.count - 1))
+    }
+
     public func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
         let width = proposal.width ?? .infinity
         let r = rows(subviews, width: width)
-        let h = r.map { $0.map(\.1.height).max() ?? 0 }.reduce(0, +) + lineSpacing * CGFloat(max(0, r.count - 1))
-        let w = r.map { row in row.map(\.1.width).reduce(0, +) + spacing * CGFloat(max(0, row.count - 1)) }.max() ?? 0
+        let heights: [CGFloat] = r.map { row in row.map(\.1.height).max() ?? 0 }
+        let h: CGFloat = heights.reduce(0, +) + lineSpacing * CGFloat(max(0, r.count - 1))
+        let w: CGFloat = r.map { rowWidth($0) }.max() ?? 0
         return CGSize(width: min(width, w), height: h)
     }
 
     public func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
         var y = bounds.minY
         for row in rows(subviews, width: max(bounds.width, proposal.width ?? 0)) {
-            let rowWidth = row.map(\.1.width).reduce(0, +) + spacing * CGFloat(max(0, row.count - 1))
-            let rowHeight = row.map(\.1.height).max() ?? 0
-            var x = leading ? bounds.minX : bounds.midX - rowWidth / 2
+            let rowHeight: CGFloat = row.map(\.1.height).max() ?? 0
+            var x: CGFloat = leading ? bounds.minX : bounds.midX - rowWidth(row) / 2
             for (i, s) in row {
                 subviews[i].place(at: CGPoint(x: x, y: y + (rowHeight - s.height) / 2), proposal: ProposedViewSize(s))
                 x += s.width + spacing

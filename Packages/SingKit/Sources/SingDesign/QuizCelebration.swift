@@ -80,19 +80,31 @@ public struct QuizCelebration: View {
     private func rings(_ t: Double, _ c: [Color]) -> some View {
         ZStack {
             ForEach(0..<4, id: \.self) { i in
-                let pop = ScoreShow.pop(t, at: 0.15 + Double(i) * 0.18)
-                Circle()
-                    .strokeBorder(AngularGradient(colors: Array(c.prefix(6)) + [c[0]], center: .center), lineWidth: (14 - Double(i) * 2) * scale)
-                    .frame(width: (700 + Double(i) * 260) * scale, height: (700 + Double(i) * 260) * scale)
-                    .rotationEffect(.degrees(t * (30 + Double(i) * 12) * (i.isMultiple(of: 2) ? 1 : -1)))
-                    .rotation3DEffect(.degrees(68 + sin(t * 0.7 + Double(i)) * 8), axis: (x: 1, y: Double(i % 2) * 0.35, z: 0), perspective: 0.6)
-                    .scaleEffect(max(0.01, pop))
-                    .shadow(color: c[i % c.count].opacity(0.8), radius: 24 * scale)
-                    .blendMode(.plusLighter)
-                    .opacity(0.8 - Double(i) * 0.12)
+                ring(i, t, c)
             }
         }
         .offset(y: 60 * scale)
+    }
+
+    private func ring(_ i: Int, _ t: Double, _ c: [Color]) -> some View {
+        let k = Double(i)
+        let pop: Double = ScoreShow.pop(t, at: 0.15 + k * 0.18)
+        let line: CGFloat = CGFloat(14 - k * 2) * scale
+        let side: CGFloat = CGFloat(700 + k * 260) * scale
+        let direction: Double = i.isMultiple(of: 2) ? 1 : -1
+        let turn: Double = t * (30 + k * 12) * direction
+        let tilt: Double = 68 + sin(t * 0.7 + k) * 8
+        let lean: CGFloat = CGFloat(i % 2) * 0.35
+        let colors: [Color] = Array(c.prefix(6)) + [c[0]]
+        return Circle()
+            .strokeBorder(AngularGradient(colors: colors, center: .center), lineWidth: line)
+            .frame(width: side, height: side)
+            .rotationEffect(.degrees(turn))
+            .rotation3DEffect(.degrees(tilt), axis: (x: 1, y: lean, z: 0), perspective: 0.6)
+            .scaleEffect(max(0.01, pop))
+            .shadow(color: c[i % c.count].opacity(0.8), radius: 24 * scale)
+            .blendMode(.plusLighter)
+            .opacity(0.8 - k * 0.12)
     }
 
     /// Sparks rising in depth: farther ones smaller and slower, so the screen feels deep.
