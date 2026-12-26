@@ -369,24 +369,39 @@ struct PadsPane: View {
                         Button("New guest code") { host.regenerateGuestCode() }
                     }
                 }
-                Form {
-                    PadListSection(pads: pads) { p in Task { await host.revokePad(p.id); pads = await host.padList() } }
-                    Section {
-                        Text("Address: \(host.hostJoinURL.replacingOccurrences(of: "sing://", with: "").components(separatedBy: "?").first ?? "")").font(.caption).foregroundStyle(.secondary).textSelection(.enabled)
-                        Button("Unpair every device", role: .destructive) { Task { await host.revokeAllPads(); pads = await host.padList() } }
-                    }
-                    AuditLogSection(entries: Array(audit.prefix(20)))
-                }
-                .formStyle(.grouped)
-                .scrollContentBackground(.hidden)
-                .scrollDisabled(true)
-                .padding(.horizontal, -20)
-                .frame(maxWidth: .infinity, minHeight: CGFloat(220 + max(1, pads.count) * 52 + min(20, audit.count) * 50))
+                devices
             }
             .padding(24)
         }
         .navigationTitle("Devices")
         .task(id: host.connectedPads.map(\.padID)) { pads = await host.padList(); audit = await host.auditLog() }
+    }
+
+    private var listHeight: CGFloat {
+        let devices: Int = max(1, pads.count) * 52
+        let entries: Int = min(20, audit.count) * 50
+        return CGFloat(220 + devices + entries)
+    }
+
+    private var address: String {
+        let link: String = host.hostJoinURL.replacingOccurrences(of: "sing://", with: "")
+        return link.components(separatedBy: "?").first ?? ""
+    }
+
+    private var devices: some View {
+        Form {
+            PadListSection(pads: pads) { p in Task { await host.revokePad(p.id); pads = await host.padList() } }
+            Section {
+                Text("Address: \(address)").font(.caption).foregroundStyle(.secondary).textSelection(.enabled)
+                Button("Unpair every device", role: .destructive) { Task { await host.revokeAllPads(); pads = await host.padList() } }
+            }
+            AuditLogSection(entries: Array(audit.prefix(20)))
+        }
+        .formStyle(.grouped)
+        .scrollContentBackground(.hidden)
+        .scrollDisabled(true)
+        .padding(.horizontal, -20)
+        .frame(maxWidth: .infinity, minHeight: listHeight)
     }
 
     private func codeCard(title: LocalizedStringKey, subtitle: LocalizedStringKey, code: String, url: String, @ViewBuilder extra: () -> some View = { EmptyView() }) -> some View {
