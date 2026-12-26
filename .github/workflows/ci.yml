@@ -15,8 +15,8 @@ jobs:
       - name: Generate the Xcode project
         run: brew install xcodegen && xcodegen
       - name: Build the Mac app
-        run: xcodebuild -project Sing.xcodeproj -scheme SingMac -configuration Debug CODE_SIGNING_ALLOWED=NO build | tail -20
+        run: xcodebuild -project Sing.xcodeproj -scheme SingMac -configuration Debug CODE_SIGNING_ALLOWED=NO -quiet build
       - name: Build the iPad and iPhone app
-        run: xcodebuild -project Sing.xcodeproj -scheme SingPad -configuration Debug -destination 'generic/platform=iOS Simulator' CODE_SIGNING_ALLOWED=NO build | tail -20
+        run: xcodebuild -project Sing.xcodeproj -scheme SingPad -configuration Debug -destination 'generic/platform=iOS Simulator' CODE_SIGNING_ALLOWED=NO -quiet build
       - name: Build the Apple TV app
-        run: xcodebuild -project Sing.xcodeproj -scheme SingTV -configuration Debug -destination 'generic/platform=tvOS Simulator' CODE_SIGNING_ALLOWED=NO build | tail -20
+        run: xcodebuild -project Sing.xcodeproj -scheme SingTV -configuration Debug -destination 'generic/platform=tvOS Simulator' CODE_SIGNING_ALLOWED=NO -quiet build
